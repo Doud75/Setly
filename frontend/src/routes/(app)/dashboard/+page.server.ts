@@ -1,4 +1,5 @@
 import { fail, redirect } from '@sveltejs/kit';
+import { SESSION_COOKIE_MAX_AGE } from '$lib/server/session';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ fetch, locals }) => {
@@ -43,7 +44,7 @@ export const actions: Actions = {
             path: '/',
             httpOnly: true,
             secure: process.env.NODE_ENV === 'production',
-            maxAge: 60 * 60 * 24 * 30,
+            maxAge: SESSION_COOKIE_MAX_AGE,
             sameSite: 'lax' as const
         };
 
@@ -65,7 +66,7 @@ export const actions: Actions = {
                 path: '/',
                 httpOnly: true,
                 secure: process.env.NODE_ENV === 'production',
-                maxAge: 60 * 60 * 24 * 7,
+                maxAge: SESSION_COOKIE_MAX_AGE,
                 sameSite: 'lax'
             });
         }
@@ -125,7 +126,7 @@ export const actions: Actions = {
         if (userBandsCookie) {
             const userBands: { id: number; name: string }[] = JSON.parse(userBandsCookie);
             const updated = userBands.filter((b) => b.id.toString() !== bandId);
-            cookies.set('user_bands', JSON.stringify(updated), { ...cookieOptions, maxAge: 60 * 60 * 24 * 30 });
+            cookies.set('user_bands', JSON.stringify(updated), { ...cookieOptions, maxAge: SESSION_COOKIE_MAX_AGE });
         }
 
         if (cookies.get('active_band_id') === bandId) {

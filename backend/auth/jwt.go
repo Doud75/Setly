@@ -12,7 +12,13 @@ import (
 
 const (
 	AccessTokenDuration  = 30 * time.Minute
-	RefreshTokenDuration = 30 * 24 * time.Hour
+	RefreshTokenDuration = 180 * 24 * time.Hour
+
+	// RefreshTokenGracePeriod tolère les refresh concurrents portant le même token.
+	RefreshTokenGracePeriod = 60 * time.Second
+
+	// MaxUserSessions borne le nombre de refresh tokens actifs par utilisateur.
+	MaxUserSessions = 10
 )
 
 type JWTClaims struct {

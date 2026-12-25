@@ -1,6 +1,7 @@
 import type { Handle } from '@sveltejs/kit';
 import { jwtDecode } from 'jwt-decode';
 import { env } from '$env/dynamic/private';
+import { SESSION_COOKIE_MAX_AGE } from '$lib/server/session';
 
 type UserPayload = {
     user_id: number;
@@ -138,25 +139,25 @@ export const handle: Handle = async ({ event, resolve }) => {
 
             event.cookies.set('jwt_token', refreshData.token, {
                 ...cookieOptions,
-                maxAge: 60 * 60 * 24 * 30
+                maxAge: SESSION_COOKIE_MAX_AGE
             });
 
             event.cookies.set('refresh_token', refreshData.refresh_token, {
                 ...cookieOptions,
-                maxAge: 60 * 60 * 24 * 30
+                maxAge: SESSION_COOKIE_MAX_AGE
             });
 
             if (refreshData.bands && refreshData.bands.length > 0) {
                 event.cookies.set('user_bands', JSON.stringify(refreshData.bands), {
                     ...cookieOptions,
-                    maxAge: 60 * 60 * 24 * 30
+                    maxAge: SESSION_COOKIE_MAX_AGE
                 });
                 const currentBandId = activeBandId ? parseInt(activeBandId) : null;
                 const stillValid = currentBandId && refreshData.bands.some((b: { id: number }) => b.id === currentBandId);
                 const newActiveBandId = stillValid ? currentBandId!.toString() : refreshData.bands[0].id.toString();
                 event.cookies.set('active_band_id', newActiveBandId, {
                     ...cookieOptions,
-                    maxAge: 60 * 60 * 24 * 30
+                    maxAge: SESSION_COOKIE_MAX_AGE
                 });
             }
 

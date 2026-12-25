@@ -12,6 +12,12 @@ Les catégories utilisées sont : `Ajouté`, `Modifié`, `Déprécié`, `Retiré
 
 ## [Non publié]
 
+### Corrigé
+
+- Utiliser Setly sur un appareil ne déconnecte plus les autres : chaque renouvellement de session remplace
+  le token utilisé au lieu d'en ajouter un, jusqu'à 10 appareils peuvent rester connectés, et une session
+  dure 180 jours après la dernière utilisation ([#129](https://github.com/Doud75/Setly/issues/129)).
+
 ## [0.3.0] - 2026-11-17
 
 ### Ajouté
