@@ -13,7 +13,8 @@ env:
 jobs:
   build-and-push:
     name: Build & Push Docker Images
-    runs-on: ubuntu-latest
+    # Épinglé pour que l'OS ne change pas sans qu'on le décide (Ubuntu 26.04 en cours de déploiement).
+    runs-on: ubuntu-24.04
     env:
       FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
     permissions:
@@ -89,7 +90,7 @@ jobs:
 
   deploy:
     name: Deploy to Production
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     needs: build-and-push
     environment: production
     env:

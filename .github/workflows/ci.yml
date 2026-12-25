@@ -14,7 +14,8 @@ permissions:
 jobs:
   security:
     name: Security Scan
-    runs-on: ubuntu-latest
+    # Épinglé pour que l'OS ne change pas sans qu'on le décide (Ubuntu 26.04 en cours de déploiement).
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
@@ -44,7 +45,7 @@ jobs:
 
   lint-and-build:
     name: Lint & Build
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     env:
       FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
     steps:
@@ -91,7 +92,7 @@ jobs:
 
   test:
     name: Test
-    # Playwright 1.58 ne supporte pas encore ubuntu 26.04 (ubuntu-latest).
+    # Playwright 1.58 ne supporte pas encore ubuntu 26.04.
     runs-on: ubuntu-24.04
     needs: lint-and-build
     env:
