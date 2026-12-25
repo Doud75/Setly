@@ -56,6 +56,20 @@ func (mr *MockRefreshTokenRepositoryMockRecorder) CleanExpiredTokens(ctx any) *g
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CleanExpiredTokens", reflect.TypeOf((*MockRefreshTokenRepository)(nil).CleanExpiredTokens), ctx)
 }
 
+// CreateUserSession mocks base method.
+func (m *MockRefreshTokenRepository) CreateUserSession(ctx context.Context, userID int, tokenHash string, expiresAt time.Time) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "CreateUserSession", ctx, userID, tokenHash, expiresAt)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// CreateUserSession indicates an expected call of CreateUserSession.
+func (mr *MockRefreshTokenRepositoryMockRecorder) CreateUserSession(ctx, userID, tokenHash, expiresAt any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CreateUserSession", reflect.TypeOf((*MockRefreshTokenRepository)(nil).CreateUserSession), ctx, userID, tokenHash, expiresAt)
+}
+
 // DeleteAllUserTokens mocks base method.
 func (m *MockRefreshTokenRepository) DeleteAllUserTokens(ctx context.Context, userID int) error {
 	m.ctrl.T.Helper()
@@ -85,13 +99,12 @@ func (mr *MockRefreshTokenRepositoryMockRecorder) DeleteRefreshToken(ctx, tokenH
 }
 
 // FindRefreshToken mocks base method.
-func (m *MockRefreshTokenRepository) FindRefreshToken(ctx context.Context, tokenHash string) (int, time.Time, error) {
+func (m *MockRefreshTokenRepository) FindRefreshToken(ctx context.Context, tokenHash string) (model.RefreshToken, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "FindRefreshToken", ctx, tokenHash)
-	ret0, _ := ret[0].(int)
-	ret1, _ := ret[1].(time.Time)
-	ret2, _ := ret[2].(error)
-	return ret0, ret1, ret2
+	ret0, _ := ret[0].(model.RefreshToken)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
 }
 
 // FindRefreshToken indicates an expected call of FindRefreshToken.
@@ -130,18 +143,18 @@ func (mr *MockRefreshTokenRepositoryMockRecorder) GetUserTokenHashes(ctx, userID
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetUserTokenHashes", reflect.TypeOf((*MockRefreshTokenRepository)(nil).GetUserTokenHashes), ctx, userID)
 }
 
-// ReplaceUserRefreshToken mocks base method.
-func (m *MockRefreshTokenRepository) ReplaceUserRefreshToken(ctx context.Context, userID int, tokenHash string, expiresAt time.Time) error {
+// RotateRefreshToken mocks base method.
+func (m *MockRefreshTokenRepository) RotateRefreshToken(ctx context.Context, userID int, oldHash, newHash string, expiresAt time.Time) error {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "ReplaceUserRefreshToken", ctx, userID, tokenHash, expiresAt)
+	ret := m.ctrl.Call(m, "RotateRefreshToken", ctx, userID, oldHash, newHash, expiresAt)
 	ret0, _ := ret[0].(error)
 	return ret0
 }
 
-// ReplaceUserRefreshToken indicates an expected call of ReplaceUserRefreshToken.
-func (mr *MockRefreshTokenRepositoryMockRecorder) ReplaceUserRefreshToken(ctx, userID, tokenHash, expiresAt any) *gomock.Call {
+// RotateRefreshToken indicates an expected call of RotateRefreshToken.
+func (mr *MockRefreshTokenRepositoryMockRecorder) RotateRefreshToken(ctx, userID, oldHash, newHash, expiresAt any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReplaceUserRefreshToken", reflect.TypeOf((*MockRefreshTokenRepository)(nil).ReplaceUserRefreshToken), ctx, userID, tokenHash, expiresAt)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RotateRefreshToken", reflect.TypeOf((*MockRefreshTokenRepository)(nil).RotateRefreshToken), ctx, userID, oldHash, newHash, expiresAt)
 }
 
 // StoreRefreshToken mocks base method.

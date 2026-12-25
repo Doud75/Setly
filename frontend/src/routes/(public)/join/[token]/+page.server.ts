@@ -1,4 +1,5 @@
 import { fail, redirect } from '@sveltejs/kit';
+import { SESSION_COOKIE_MAX_AGE } from '$lib/server/session';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ locals }) => {
@@ -42,7 +43,7 @@ export const actions: Actions = {
             path: '/',
             httpOnly: true,
             secure: process.env.NODE_ENV === 'production',
-            maxAge: 60 * 60 * 24 * 30,
+            maxAge: SESSION_COOKIE_MAX_AGE,
             sameSite: 'lax' as const
         };
 

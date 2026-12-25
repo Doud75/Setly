@@ -8,32 +8,16 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgxpool"
-
 	"setlist/api/model"
 	"setlist/api/repository"
 )
-
-func seedUser(t *testing.T, pool *pgxpool.Pool) int {
-	t.Helper()
-	var userID int
-	username := fmt.Sprintf("pat-%d", time.Now().UnixNano())
-	if err := pool.QueryRow(context.Background(), `INSERT INTO users (username, password_hash) VALUES ($1, 'x') RETURNING id`, username).Scan(&userID); err != nil {
-		t.Fatalf("création de l'utilisateur: %v", err)
-	}
-	t.Cleanup(func() {
-		if _, err := pool.Exec(context.Background(), `DELETE FROM users WHERE id = $1`, userID); err != nil {
-			t.Errorf("nettoyage de l'utilisateur %d: %v", userID, err)
-		}
-	})
-	return userID
-}
 
 func TestAPITokenRepository(t *testing.T) {
 	pool := newTestPool(t)
 	ctx := context.Background()
 	repo := repository.PgAPITokenRepository{DB: pool}
-	owner, other := seedUser(t, pool), seedUser(t, pool)
+	owner, _ := seedUser(t, pool)
+	other, _ := seedUser(t, pool)
 
 	create := func(name string, expiresAt *time.Time) model.APIToken {
 		t.Helper()
@@ -127,7 +111,8 @@ func TestUpdatePasswordRevokesAPITokens(t *testing.T) {
 	ctx := context.Background()
 	tokenRepo := repository.PgAPITokenRepository{DB: pool}
 	userRepo := repository.PgUserRepository{DB: pool}
-	owner, other := seedUser(t, pool), seedUser(t, pool)
+	owner, _ := seedUser(t, pool)
+	other, _ := seedUser(t, pool)
 
 	create := func(userID int) model.APIToken {
 		t.Helper()
