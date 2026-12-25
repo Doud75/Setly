@@ -12,6 +12,12 @@ Les catégories utilisées sont : `Ajouté`, `Modifié`, `Déprécié`, `Retiré
 
 ## [Non publié]
 
+### Ajouté
+
+- Les éléments d'une setlist se réordonnent au clavier depuis leur poignée (Espace ou Entrée pour saisir
+  et déposer, flèches pour déplacer, Échap pour annuler), avec des annonces en français pour les lecteurs
+  d'écran ([#85](https://github.com/Doud75/Setly/issues/85)).
+
 ### Modifié
 
 - Tous les workflows GitHub Actions s'exécutent sur `ubuntu-24.04`, déploiement compris, au lieu de suivre

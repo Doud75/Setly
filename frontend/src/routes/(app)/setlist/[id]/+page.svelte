@@ -13,6 +13,7 @@
     import ActionDropdown from '$lib/components/ui/ActionDropdown.svelte';
     import DeleteSetlistForm from "$lib/components/setlist/DeleteSetlistForm.svelte";
     import { modalStore } from '$lib/stores/modalStore';
+    import { KeyboardReorder, REORDER_INSTRUCTIONS, REORDER_INSTRUCTIONS_ID } from '$lib/utils/keyboardReorder.svelte';
 
     let {data, form}: { data: PageData; form: ActionData } = $props();
     const setlistId = $page.params.id;
@@ -70,8 +71,18 @@
 
     function handleDndFinalize(e: CustomEvent) {
         items = e.detail.items;
+        submitOrder();
+    }
+
+    function submitOrder() {
         (document.getElementById('order-form') as HTMLFormElement)?.requestSubmit();
     }
+
+    const reorder = new KeyboardReorder<SetlistItemType>({
+        getItems: () => items,
+        setItems: (newItems) => (items = newItems),
+        save: submitOrder
+    });
 
     function openEditModal(item: SetlistItemType) {
         modalStore.open(EditItemForm, { item });
@@ -233,14 +244,18 @@
 
     <div class="rounded-xl bg-white p-6 shadow-lg dark:bg-slate-800">
         {#if items && items.length > 0}
-            <form id="order-form" method="POST" action="?/updateOrder" use:enhance>
+            <form id="order-form" method="POST" action="?/updateOrder" use:enhance={() => ({ update }) => reorder.keepFocus(update)}>
                 <input type="hidden" name="itemIds" value={JSON.stringify(items.map((item) => item.id))}/>
             </form>
 
+            <p id={REORDER_INSTRUCTIONS_ID} class="sr-only">{REORDER_INSTRUCTIONS}</p>
+            <div class="sr-only" aria-live="assertive" aria-atomic="true" data-testid="reorder-announcement">{reorder.announcement}</div>
+
             <ul
+                    role="list"
                     data-testid="setlist-items"
                     class="divide-y divide-slate-200 dark:divide-slate-700"
-                    use:dragHandleZone={{ items: items, flipDurationMs: 300 }}
+                    use:dragHandleZone={{ items: items, flipDurationMs: 300, autoAriaDisabled: true, zoneTabIndex: -1 }}
                     onconsider={handleDndConsider}
                     onfinalize={handleDndFinalize}
             >
@@ -249,6 +264,7 @@
                             {item}
                             songNumber={getSongNumber(item, items)}
                             onEdit={openEditModal}
+                            {reorder}
                     />
                 {/each}
             </ul>
