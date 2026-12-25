@@ -27,14 +27,27 @@ func (s AuthService) RefreshAccessToken(ctx context.Context, refreshToken string
 		return nil, err
 	}
 
-	userID, expiresAt, err := s.RefreshTokenRepo.FindRefreshToken(ctx, tokenHash)
+	storedToken, err := s.RefreshTokenRepo.FindRefreshToken(ctx, tokenHash)
 	if err != nil {
 		return nil, errors.New("refresh token not found")
 	}
 
-	if time.Now().After(expiresAt) {
+	if time.Now().After(storedToken.ExpiresAt) {
 		s.RefreshTokenRepo.DeleteRefreshToken(ctx, tokenHash)
 		return nil, errors.New("refresh token expired")
+	}
+
+	if storedToken.ReplacedAt != nil && time.Since(*storedToken.ReplacedAt) > auth.RefreshTokenGracePeriod {
+		s.RefreshTokenRepo.DeleteRefreshToken(ctx, tokenHash)
+		return nil, errors.New("refresh token already used")
+	}
+
+	userID := storedToken.UserID
+
+	// Lu avant la rotation : un échec ici ne doit pas consommer le token du client.
+	bands, err := s.UserRepo.FindBandsByUserID(ctx, userID)
+	if err != nil {
+		return nil, err
 	}
 
 	newAccessToken, err := auth.GenerateJWT(s.JWTSecret, userID)
@@ -53,12 +66,7 @@ func (s AuthService) RefreshAccessToken(ctx context.Context, refreshToken string
 	}
 
 	newExpiresAt := time.Now().Add(auth.RefreshTokenDuration)
-	err = s.RefreshTokenRepo.ReplaceUserRefreshToken(ctx, userID, newRefreshTokenHash, newExpiresAt)
-	if err != nil {
-		return nil, err
-	}
-
-	bands, err := s.UserRepo.FindBandsByUserID(ctx, userID)
+	err = s.RefreshTokenRepo.RotateRefreshToken(ctx, userID, tokenHash, newRefreshTokenHash, newExpiresAt)
 	if err != nil {
 		return nil, err
 	}
@@ -76,11 +84,11 @@ func (s AuthService) RevokeRefreshToken(ctx context.Context, refreshToken string
 		return err
 	}
 
-	ownerID, _, err := s.RefreshTokenRepo.FindRefreshToken(ctx, hash)
+	storedToken, err := s.RefreshTokenRepo.FindRefreshToken(ctx, hash)
 	if err != nil {
 		return err
 	}
-	if ownerID != userID {
+	if storedToken.UserID != userID {
 		return errors.New("refresh token does not belong to user")
 	}
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"setlist/api/model"
 	"setlist/api/repository/mocks"
@@ -12,6 +13,12 @@ import (
 	"github.com/jackc/pgx/v5"
 	"go.uber.org/mock/gomock"
 )
+
+func expiresIn180Days() gomock.Matcher {
+	return gomock.Cond(func(expiresAt time.Time) bool {
+		return (time.Until(expiresAt) - 180*24*time.Hour).Abs() < time.Minute
+	})
+}
 
 func TestUserService_Signup(t *testing.T) {
 	ctrl := gomock.NewController(t)
@@ -40,7 +47,7 @@ func TestUserService_Signup(t *testing.T) {
 			CreateUser(ctx, payload.Username, gomock.Any()).
 			Return(expectedUser, nil)
 		mockRefreshTokenRepo.EXPECT().
-			ReplaceUserRefreshToken(ctx, expectedUser.ID, gomock.Any(), gomock.Any()).
+			CreateUserSession(ctx, expectedUser.ID, gomock.Any(), expiresIn180Days()).
 			Return(nil)
 
 		resp, err := svc.Signup(ctx, payload)
@@ -111,7 +118,7 @@ func TestUserService_Login(t *testing.T) {
 			FindBandsWithRoleByUserID(ctx, expectedUser.ID).
 			Return(expectedBands, nil)
 		mockRefreshTokenRepo.EXPECT().
-			ReplaceUserRefreshToken(ctx, expectedUser.ID, gomock.Any(), gomock.Any()).
+			CreateUserSession(ctx, expectedUser.ID, gomock.Any(), expiresIn180Days()).
 			Return(nil)
 
 		resp, err := svc.Login(ctx, payload)
@@ -142,7 +149,7 @@ func TestUserService_Login(t *testing.T) {
 			Return([]model.BandWithRole{}, nil)
 
 		mockRefreshTokenRepo.EXPECT().
-			ReplaceUserRefreshToken(ctx, expectedUser.ID, gomock.Any(), gomock.Any()).
+			CreateUserSession(ctx, expectedUser.ID, gomock.Any(), expiresIn180Days()).
 			Return(nil)
 
 		resp, err := svc.Login(ctx, payload)
@@ -541,5 +548,53 @@ func TestUserService_SetDefaultBand_NotMember(t *testing.T) {
 
 	if err := svc.SetDefaultBand(ctx, 1, 5); !errors.Is(err, ErrBandNotFoundOrNotMember) {
 		t.Fatalf("expected ErrBandNotFoundOrNotMember, got %v", err)
+	}
+}
+
+func TestUserService_Login_SessionLimit(t *testing.T) {
+	ctx := context.Background()
+	const password = "Password123!"
+	hash, err := hashPasswordForTest(password)
+	if err != nil {
+		t.Fatalf("hash password: %v", err)
+	}
+	user := model.User{ID: 1, Username: "testuser", PasswordHash: hash}
+
+	userRepo := mocks.NewMockUserRepository(gomock.NewController(t))
+	userRepo.EXPECT().FindUserByUsername(ctx, user.Username).Return(user, nil).AnyTimes()
+	userRepo.EXPECT().FindBandsWithRoleByUserID(ctx, user.ID).Return(nil, nil).AnyTimes()
+	userRepo.EXPECT().FindBandsByUserID(ctx, user.ID).Return(nil, nil).AnyTimes()
+	repo := newFakeRefreshTokenRepo()
+	users := UserService{UserRepo: userRepo, RefreshTokenRepo: repo, JWTSecret: "testsecret"}
+	sessions := AuthService{UserRepo: userRepo, RefreshTokenRepo: repo, JWTSecret: "testsecret"}
+
+	login := func() string {
+		t.Helper()
+		resp, err := users.Login(ctx, LoginPayload{Username: user.Username, Password: password})
+		if err != nil {
+			t.Fatalf("login: %v", err)
+		}
+		return resp.RefreshToken
+	}
+
+	var devices []string
+	for i := 0; i < 10; i++ {
+		devices = append(devices, login())
+	}
+
+	// Le premier appareil connecté se rafraîchit : le deuxième devient le moins récent.
+	resp, err := sessions.RefreshAccessToken(ctx, devices[0])
+	if err != nil {
+		t.Fatalf("refresh: %v", err)
+	}
+	devices[0] = resp.RefreshToken
+
+	devices = append(devices, login())
+
+	for i, token := range devices {
+		_, found := repo.tokens[mustHash(t, token)]
+		if evicted := i == 1; found == evicted {
+			t.Errorf("device %d: present=%v, expected evicted=%v", i, found, evicted)
+		}
 	}
 }

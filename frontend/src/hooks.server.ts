@@ -1,6 +1,7 @@
 import type { Handle } from '@sveltejs/kit';
 import { jwtDecode } from 'jwt-decode';
 import { env } from '$env/dynamic/private';
+import { SESSION_COOKIE_MAX_AGE } from '$lib/server/session';
 
 type UserPayload = {
     user_id: number;
@@ -20,8 +21,8 @@ type RefreshResult = {
 
 // Single-flight du refresh : le frontend tourne en un seul process Node, donc une Map
 // en mémoire suffit pour coalescer les refresh concurrents. Sans ça, les N requêtes
-// /api/* parallèles déclenchaient chacune une rotation du refresh token côté backend,
-// et les perdantes recevaient "refresh token not found" -> déconnexion.
+// /api/* parallèles déclencheraient chacune une rotation du refresh token côté backend.
+// Il les tolère pendant 60 s, mais chacune ouvrirait une session comptant dans la limite de 10.
 const refreshInFlight = new Map<string, Promise<RefreshResult | null>>();
 const refreshCache = new Map<string, { result: RefreshResult; expiresAt: number }>();
 const REFRESH_CACHE_TTL = 60_000; // ~60s : couvre la fenêtre de propagation du cookie au client
@@ -138,25 +139,25 @@ export const handle: Handle = async ({ event, resolve }) => {
 
             event.cookies.set('jwt_token', refreshData.token, {
                 ...cookieOptions,
-                maxAge: 60 * 60 * 24 * 30
+                maxAge: SESSION_COOKIE_MAX_AGE
             });
 
             event.cookies.set('refresh_token', refreshData.refresh_token, {
                 ...cookieOptions,
-                maxAge: 60 * 60 * 24 * 30
+                maxAge: SESSION_COOKIE_MAX_AGE
             });
 
             if (refreshData.bands && refreshData.bands.length > 0) {
                 event.cookies.set('user_bands', JSON.stringify(refreshData.bands), {
                     ...cookieOptions,
-                    maxAge: 60 * 60 * 24 * 30
+                    maxAge: SESSION_COOKIE_MAX_AGE
                 });
                 const currentBandId = activeBandId ? parseInt(activeBandId) : null;
                 const stillValid = currentBandId && refreshData.bands.some((b: { id: number }) => b.id === currentBandId);
                 const newActiveBandId = stillValid ? currentBandId!.toString() : refreshData.bands[0].id.toString();
                 event.cookies.set('active_band_id', newActiveBandId, {
                     ...cookieOptions,
-                    maxAge: 60 * 60 * 24 * 30
+                    maxAge: SESSION_COOKIE_MAX_AGE
                 });
             }
 
