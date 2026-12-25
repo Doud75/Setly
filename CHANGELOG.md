@@ -18,6 +18,9 @@ Les catégories utilisées sont : `Ajouté`, `Modifié`, `Déprécié`, `Retiré
   `setly_…` limités par des autorisations, pour utiliser l'API depuis un script ou un assistant.
   Changer de mot de passe les révoque tous
   ([#135](https://github.com/Doud75/Setly/issues/135)).
+- Les éléments d'une setlist se réordonnent au clavier depuis leur poignée (Espace ou Entrée pour saisir
+  et déposer, flèches pour déplacer, Échap pour annuler), avec des annonces en français pour les lecteurs
+  d'écran ([#85](https://github.com/Doud75/Setly/issues/85)).
 
 ### Modifié
 

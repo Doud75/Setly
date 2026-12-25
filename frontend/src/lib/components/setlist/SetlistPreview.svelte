@@ -4,6 +4,7 @@
     import { longPressDragHandle } from '$lib/actions/longPressDragHandle';
     import { formatDuration, getSongNumber } from '$lib/utils/utils';
     import type { SetlistItem } from '$lib/types';
+    import { KeyboardReorder, REORDER_INSTRUCTIONS, REORDER_INSTRUCTIONS_ID } from '$lib/utils/keyboardReorder.svelte';
 
     let {
         items: initialItems,
@@ -24,6 +25,12 @@
         items = e.detail.items;
         form?.requestSubmit();
     }
+
+    const reorder = new KeyboardReorder<SetlistItem>({
+        getItems: () => items,
+        setItems: (newItems) => (items = newItems),
+        save: () => form?.requestSubmit()
+    });
 </script>
 
 <div class="flex h-[85vh] flex-col rounded-xl bg-white shadow-lg dark:bg-slate-800 lg:order-last">
@@ -40,27 +47,35 @@
                 id="order-form-add-page"
                 method="POST"
                 action="?/updateOrder"
-                use:enhance
+                use:enhance={() => ({ update }) => reorder.keepFocus(update)}
             >
                 <input
                         type="hidden"
                         name="itemIds"
                         value={JSON.stringify(items.map((item: SetlistItem) => item.id))}
                 />
+                <p id={REORDER_INSTRUCTIONS_ID} class="sr-only">{REORDER_INSTRUCTIONS}</p>
+                <div class="sr-only" aria-live="assertive" aria-atomic="true" data-testid="reorder-announcement">{reorder.announcement}</div>
                 <ul
+                        role="list"
                         data-testid="setlist-items"
                         class="space-y-3"
-                        use:dragHandleZone={{ items: items, flipDurationMs: 300 }}
+                        use:dragHandleZone={{ items: items, flipDurationMs: 300, autoAriaDisabled: true, zoneTabIndex: -1 }}
                         onconsider={handleDndConsider}
                         onfinalize={handleDndFinalize}
                 >
                     {#each items as item (item.id)}
-                        <li class="flex items-center gap-2">
+                        <li class="flex items-center gap-2 {reorder.grabbedId === item.id ? 'rounded-md bg-indigo-50 ring-2 ring-indigo-500 dark:bg-slate-700' : ''}">
                             <div
                                     use:longPressDragHandle
                                     use:dragHandle
+                                    use:reorder.handle={item}
                                     class="cursor-grab rounded-md p-2 text-slate-400 hover:bg-slate-100 active:cursor-grabbing dark:hover:bg-slate-700"
+                                    role="button"
+                                    tabindex="0"
                                     aria-label="Glisser pour réorganiser"
+                                    aria-pressed={reorder.grabbedId === item.id}
+                                    aria-describedby={REORDER_INSTRUCTIONS_ID}
                             >
                                 <svg
                                         xmlns="http://www.w3.org/2000/svg"

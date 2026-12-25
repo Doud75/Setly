@@ -12,6 +12,15 @@ const SETLIST_ID = 1;
 const SETLIST_URL = `/setlist/${SETLIST_ID}`;
 const getSetlistItems = (page: Page) => page.locator('ul[data-testid="setlist-items"] > li');
 
+const SEEDED_TITLES = ['Song Title 1', 'Song Title 2', 'Test Interlude'];
+
+const waitForOrderSaved = (page: Page) =>
+    page.waitForResponse((response) => response.url().includes('?/updateOrder'));
+
+async function getTitles(page: Page) {
+    const texts = await getSetlistItems(page).allTextContents();
+    return texts.map((text) => SEEDED_TITLES.find((title) => text.includes(title)) ?? text);
+}
 
 test.describe('Setlist Detail Page', () => {
 
@@ -40,7 +49,9 @@ test.describe('Setlist Detail Page', () => {
         await dropTarget.hover();
         await page.waitForTimeout(1000);
 
+        const saved = waitForOrderSaved(page);
         await page.mouse.up();
+        expect((await saved).ok()).toBeTruthy();
 
         const items = getSetlistItems(page);
         await expect(items.first()).toContainText('Test Interlude');
@@ -49,6 +60,48 @@ test.describe('Setlist Detail Page', () => {
         await expect(reorderedItems.nth(0)).toContainText('Test Interlude');
         await expect(reorderedItems.nth(1)).toContainText('Song Title 2');
         await expect(reorderedItems.nth(2)).toContainText('Song Title 1');
+
+        await page.reload();
+        await expect.poll(() => getTitles(page)).toEqual(['Test Interlude', 'Song Title 2', 'Song Title 1']);
+    });
+
+    test('should reorder items with the keyboard and cancel with Escape', async ({ page }) => {
+        const items = getSetlistItems(page);
+        const announcement = page.getByTestId('reorder-announcement');
+        await expect(items).toHaveCount(3);
+        const initialTitles = await getTitles(page);
+        const [first, second, third] = initialTitles;
+        const handle = items.filter({ hasText: first }).locator('[aria-label="Glisser pour réorganiser"]');
+
+        await expect(handle).toHaveAccessibleDescription(/Espace ou Entrée pour saisir/);
+        await expect(handle).toHaveAttribute('aria-pressed', 'false');
+        await handle.focus();
+        await page.keyboard.press('Space');
+        await expect(announcement).toContainText(`${first} saisi, position 1 sur 3`);
+        await expect(handle).toHaveAttribute('aria-pressed', 'true');
+        await page.keyboard.press('ArrowDown');
+        await expect(announcement).toContainText(`${first} déplacé en position 2 sur 3`);
+
+        const saved = waitForOrderSaved(page);
+        await page.keyboard.press('Space');
+        expect((await saved).ok()).toBeTruthy();
+        await expect(handle).toHaveAttribute('aria-pressed', 'false');
+        await expect(announcement).toContainText(`${first} déposé en position 2 sur 3`);
+        await page.waitForTimeout(1000);
+        await expect(handle).toBeFocused();
+
+        await page.reload();
+        await page.waitForTimeout(1000);
+        await expect.poll(() => getTitles(page)).toEqual([second, first, third]);
+
+        await handle.focus();
+        await page.keyboard.press('Enter');
+        await page.keyboard.press('ArrowDown');
+        await expect(items.nth(2)).toContainText(first);
+        await page.keyboard.press('Escape');
+        await expect(announcement).toContainText('Déplacement annulé');
+        await expect(handle).toBeFocused();
+        await expect.poll(() => getTitles(page)).toEqual([second, first, third]);
     });
 
     test('should delete an item from the setlist', async ({ page }) => {
