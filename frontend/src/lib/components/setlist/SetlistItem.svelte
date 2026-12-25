@@ -5,22 +5,30 @@
     import { longPressDragHandle } from '$lib/actions/longPressDragHandle';
     import { formatItemDuration } from '$lib/utils/utils';
     import { page } from '$app/stores';
+    import { type KeyboardReorder, REORDER_INSTRUCTIONS_ID } from '$lib/utils/keyboardReorder.svelte';
 
-    let { item, songNumber, onEdit } = $props<{
+    let { item, songNumber, onEdit, reorder } = $props<{
         item: SetlistItem;
         songNumber?: number | null;
         onEdit: (item: SetlistItem) => void;
+        reorder: KeyboardReorder<SetlistItem>;
     }>();
 
     let isExpanded = $state(false);
+    const isGrabbed = $derived(reorder.grabbedId === item.id);
 </script>
 
 {#snippet dragHandleSnippet()}
     <div
             use:longPressDragHandle
             use:dragHandle
+            use:reorder.handle={item}
             class="cursor-grab rounded-md p-2 text-slate-400 hover:bg-slate-100 active:cursor-grabbing dark:hover:bg-slate-700"
+            role="button"
+            tabindex="0"
             aria-label="Glisser pour réorganiser"
+            aria-pressed={isGrabbed}
+            aria-describedby={REORDER_INSTRUCTIONS_ID}
     >
         <svg
                 xmlns="http://www.w3.org/2000/svg"
@@ -100,7 +108,7 @@
 {/snippet}
 
 <li
-        class="grid grid-cols-[auto_1fr] sm:grid-cols-[auto_1fr_auto] gap-2 sm:gap-4 py-2 sm:py-4 items-start data-item-id={item.id}"
+        class="grid grid-cols-[auto_1fr] sm:grid-cols-[auto_1fr_auto] gap-2 sm:gap-4 py-2 sm:py-4 items-start data-item-id={item.id} {isGrabbed ? 'rounded-md bg-indigo-50 ring-2 ring-indigo-500 dark:bg-slate-700' : ''}"
 >
     <!-- Drag Handle: Row 1 Col 1 (Mobile & Desktop) -->
     <div class="col-start-1 row-start-1 pt-1">
