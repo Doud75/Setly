@@ -12,6 +12,11 @@ Les catégories utilisées sont : `Ajouté`, `Modifié`, `Déprécié`, `Retiré
 
 ## [Non publié]
 
+### Modifié
+
+- Tous les workflows GitHub Actions s'exécutent sur `ubuntu-24.04`, déploiement compris, au lieu de suivre
+  `ubuntu-latest` et ses changements d'OS ([#128](https://github.com/Doud75/Setly/issues/128)).
+
 ### Corrigé
 
 - Utiliser Setly sur un appareil ne déconnecte plus les autres : chaque renouvellement de session remplace

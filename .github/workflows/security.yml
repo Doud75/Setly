@@ -11,7 +11,8 @@ permissions:
 jobs:
   security:
     name: Security Scan (blocking)
-    runs-on: ubuntu-latest
+    # Épinglé pour que l'OS ne change pas sans qu'on le décide (Ubuntu 26.04 en cours de déploiement).
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
