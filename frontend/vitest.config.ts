@@ -14,7 +14,8 @@ export default defineConfig({
         // Sans la condition `browser`, Vitest charge la version serveur de Svelte et `mount` est indisponible.
         conditions: [...defaultClientConditions],
         alias: {
-            '$lib': path.resolve(__dirname, './src/lib')
+            '$lib': path.resolve(__dirname, './src/lib'),
+            '$env/dynamic/private': path.resolve(__dirname, './tests/server/privateEnvStub.ts')
         }
     }
 });

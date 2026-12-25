@@ -113,7 +113,7 @@ src/routes/
 
 `src/hooks.server.ts` s'exécute sur chaque requête serveur. Il lit les cookies, **rafraîchit automatiquement le token expiré**, récupère les informations de l'utilisateur et remplit `event.locals` (`user`, `token`, `activeBandId`) — que toutes les routes serveur consomment ensuite.
 
-Le mécanisme de rafraîchissement porte une contrainte de scalabilité importante, détaillée dans la [section dédiée du README](README.md#-authentification--rafraîchissement-des-tokens) : il repose sur un *single-flight* en mémoire, valable tant que le frontend tourne dans **un seul conteneur Node**. À lire avant toute réflexion sur une mise à l'échelle horizontale.
+Un *single-flight* en mémoire évite de créer des sessions en trop quand plusieurs requêtes rafraîchissent en même temps, et le backend tolère en plus un token déjà remplacé pendant 60 secondes. La [section dédiée du README](README.md#-authentification--rafraîchissement-des-tokens) détaille ces règles et leur effet sur une éventuelle mise à l'échelle horizontale.
 
 ### Autres dossiers
 
