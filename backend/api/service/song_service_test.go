@@ -256,3 +256,72 @@ func TestSongService_SoftDelete_NotFound(t *testing.T) {
 		t.Fatalf("expected ErrSongNotFound, got %v", err)
 	}
 }
+
+func TestSongService_Energy(t *testing.T) {
+	ctx := context.Background()
+
+	operations := []struct {
+		name   string
+		expect func(*mocks.MockSongRepository) *gomock.Call
+		save   func(SongService, CreateSongPayload) (model.Song, error)
+	}{
+		{
+			"create",
+			func(m *mocks.MockSongRepository) *gomock.Call { return m.EXPECT().CreateSong(ctx, gomock.Any()) },
+			func(s SongService, p CreateSongPayload) (model.Song, error) { return s.Create(ctx, p, 1) },
+		},
+		{
+			"update",
+			func(m *mocks.MockSongRepository) *gomock.Call { return m.EXPECT().UpdateSong(ctx, gomock.Any()) },
+			func(s SongService, p CreateSongPayload) (model.Song, error) { return s.Update(ctx, 10, 1, p) },
+		},
+	}
+
+	cases := []struct {
+		name string
+		body string
+		want *string
+	}{
+		{"absent", `{"title":"Song"}`, nil},
+		{"null", `{"title":"Song","energy":null}`, nil},
+		{"empty", `{"title":"Song","energy":""}`, nil},
+		{"calme", `{"title":"Song","energy":"calme"}`, ptrStr("calme")},
+		{"modéré", `{"title":"Song","energy":"modéré"}`, ptrStr("modéré")},
+		{"intense", `{"title":"Song","energy":"intense"}`, ptrStr("intense")},
+	}
+
+	for _, op := range operations {
+		for _, tc := range cases {
+			t.Run(op.name+"/"+tc.name, func(t *testing.T) {
+				var payload CreateSongPayload
+				if err := json.Unmarshal([]byte(tc.body), &payload); err != nil {
+					t.Fatalf("invalid payload: %v", err)
+				}
+
+				mockRepo := mocks.NewMockSongRepository(gomock.NewController(t))
+				op.expect(mockRepo).DoAndReturn(func(_ context.Context, song model.Song) (model.Song, error) {
+					return song, nil
+				})
+
+				saved, err := op.save(SongService{SongRepo: mockRepo}, payload)
+				if err != nil {
+					t.Fatalf("unexpected error: %v", err)
+				}
+				if (saved.Energy == nil) != (tc.want == nil) || (tc.want != nil && *saved.Energy != *tc.want) {
+					t.Errorf("unexpected energy: got %v, want %v", saved.Energy, tc.want)
+				}
+			})
+		}
+
+		t.Run(op.name+"/unknown", func(t *testing.T) {
+			// No expectation: any repository call fails the test.
+			mockRepo := mocks.NewMockSongRepository(gomock.NewController(t))
+
+			_, err := op.save(SongService{SongRepo: mockRepo}, CreateSongPayload{Title: "Song", Energy: ptrStr("fort")})
+			var ve *ValidationError
+			if !errors.As(err, &ve) {
+				t.Fatalf("expected ValidationError, got %v", err)
+			}
+		})
+	}
+}

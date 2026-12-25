@@ -18,5 +18,6 @@ type Song struct {
 	Instrumentation json.RawMessage `json:"instrumentation"`
 	Notes           *string         `json:"notes"`
 	Links           *string         `json:"links"`
+	Energy          *string         `json:"energy"`
 	CreatedAt       time.Time       `json:"created_at"`
 }

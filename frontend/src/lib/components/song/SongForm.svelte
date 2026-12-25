@@ -7,6 +7,7 @@
     import { navigating } from '$app/stores';
     import type { ActionData } from '../../../routes/(app)/song/new/$types';
     import type { Song } from '$lib/types';
+    import { ENERGY_OPTIONS } from '$lib/utils/energy';
 
     type FormSong = {
         title: string;
@@ -17,6 +18,7 @@
         tempo: string;
         lyrics: string;
         links: string;
+        energy: string;
     };
 
     let {
@@ -44,7 +46,8 @@
             dur_sec: totalSec != null ? (totalSec % 60).toString() : '',
             tempo: s?.tempo?.toString() ?? '',
             lyrics: s?.lyrics ?? '',
-            links: s?.links ?? ''
+            links: s?.links ?? '',
+            energy: s?.energy ?? ''
         };
     }
 
@@ -108,6 +111,23 @@
             </div>
         </div>
         <Input label="Tempo (BPM)" id="tempo" name="tempo" type="number" bind:value={formData.tempo} />
+    </div>
+
+    <div>
+        <label for="energy" class="block text-sm font-medium leading-6 text-slate-900 dark:text-slate-200">
+            Énergie (optionnelle)
+        </label>
+        <select
+                id="energy"
+                name="energy"
+                bind:value={formData.energy}
+                class="mt-2 block w-full rounded-md border-0 bg-white px-3 py-2 text-slate-900 shadow-sm ring-1 ring-inset ring-slate-300 focus:ring-2 focus:ring-inset focus:ring-indigo-500 dark:bg-slate-700 dark:text-white dark:ring-white/10"
+        >
+            <option value="">Non renseignée</option>
+            {#each ENERGY_OPTIONS as [value, label] (value)}
+                <option {value}>{label}</option>
+            {/each}
+        </select>
     </div>
 
     <Input

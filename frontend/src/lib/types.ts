@@ -1,3 +1,5 @@
+export type SongEnergy = 'calme' | 'modéré' | 'intense';
+
 export type Song = {
     id: number;
     title: string;
@@ -7,6 +9,7 @@ export type Song = {
     tempo: number | null;
     lyrics: string | null;
     links: string | null;
+    energy: SongEnergy | null;
 };
 
 export type Interlude = {
@@ -64,6 +67,7 @@ export type SongPayload = {
     tempo: number | null;
     lyrics: string | null;
     links: string | null;
+    energy: SongEnergy | null;
 };
 
 export type BandMember = {

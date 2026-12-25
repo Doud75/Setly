@@ -1,5 +1,5 @@
 import type { RequestEvent } from '@sveltejs/kit';
-import type { SongPayload } from '$lib/types';
+import type { SongEnergy, SongPayload } from '$lib/types';
 
 export async function extractSongData(event: RequestEvent, existingFormData?: FormData): Promise<SongPayload> {
     const data = existingFormData ?? await event.request.formData();
@@ -15,6 +15,8 @@ export async function extractSongData(event: RequestEvent, existingFormData?: Fo
         duration_seconds,
         tempo: Number(data.get('tempo')) || null,
         lyrics: data.get('lyrics')?.toString() || null,
-        links: data.get('links')?.toString() || null
+        links: data.get('links')?.toString() || null,
+        // Le backend valide la valeur et refuse tout ce qui n'est pas une énergie connue.
+        energy: (data.get('energy')?.toString() || null) as SongEnergy | null
     };
 }
