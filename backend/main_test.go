@@ -152,7 +152,7 @@ func TestRouter_CurrentSessionPolicy(t *testing.T) {
 	}
 	before := jwtToken()
 	time.Sleep(time.Millisecond)
-	changedAt := time.Now()
+	changedAt := time.Now().Truncate(time.Microsecond) // précision de PostgreSQL
 	after := jwtToken()
 
 	users := mocks.NewMockUserRepository(gomock.NewController(t))
