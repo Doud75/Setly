@@ -2,13 +2,13 @@
 title: "Déconnecter les autres appareils lors d'un changement de mot de passe"
 type: 'feature'
 created: '2026-12-26'
-status: 'in-review'
+status: 'done'
 baseline_revision: '7610c19b46d17f27699120a6b646d21db9f10cf2'
 review_loop_iteration: 0
 followup_review_recommended: false
 context: ['{project-root}/CLAUDE.md']
 warnings: []
-deferred: []
+deferred: ['Confirmation Google avant un premier mot de passe (#154)', 'Limite des essais du mot de passe actuel (#152)']
 ---
 
 <intent-contract>
@@ -26,11 +26,13 @@ deferred: []
 - La nouvelle session n'est ouverte que si la requête présente un refresh token du **même compte**, accepté selon les mêmes règles que le renouvellement (expiration, délai de grâce). Sinon toutes les sessions sont fermées et aucune n'est ouverte : un JWT de 30 minutes ne doit pas se changer en session de 180 jours.
 - Même comportement pour un premier mot de passe défini sur un compte créé avec Google.
 - `POST /api/user/api-tokens` refuse (401) tout JWT émis avant le dernier changement de mot de passe, ou sans date d'émission si le mot de passe a déjà changé. Le JWT de la nouvelle session doit passer, même émis dans la même seconde.
+- Un JWT antérieur au dernier changement de mot de passe est refusé (401) sur toutes les routes de compte et de groupe interdites aux tokens d'accès personnels (`DenyPAT`), par un contrôle commun : une lecture en base par requête, sur ces routes seulement.
+- La fin d'une liaison Google revérifie cette date sous le verrou du compte, comme la création d'un token d'accès : une liaison commencée avant le changement ne peut pas aboutir après.
 - Les refresh tokens ne sont ni journalisés ni renvoyés au navigateur : le serveur SvelteKit lit le cookie, et pose les nouveaux avec la fonction de session existante.
 - Migration `000015`, avec une colonne nullable : NULL signifie « jamais changé depuis cette version ».
 
 **Never:**
-- Lire la base à chaque requête pour valider un JWT.
+- Lire la base pour valider un JWT sur les autres routes (setlists, chansons, interludes, lectures).
 - Modifier la rotation, le délai de grâce ou les durées de session.
 - Lancer Docker, une suite E2E ou `npm run format` ; ajouter une dépendance.
 
@@ -45,6 +47,7 @@ deferred: []
 | Renouvellement de B simultané au changement | Deux transactions | B ne garde aucune session, quel que soit l'ordre | 401 côté B |
 | Connexion simultanée avec l'ancien mot de passe | Mot de passe vérifié avant le changement, session créée après | Aucune session ne survit | 401 |
 | Ancien JWT | Création d'un token d'accès | Refusée | 401 |
+| Ancien JWT | Routes `DenyPAT` : tokens, liaison Google, invitations, membres, groupes | Refusé | 401 |
 | Ancien JWT | Autres routes | Inchangé, jusqu'à 30 minutes | — |
 | Autres comptes | — | Sessions et tokens intacts | — |
 
@@ -75,7 +78,17 @@ deferred: []
 
 ## Spec Change Log
 
+- Après relecture : contrôle de la date du JWT étendu aux routes `DenyPAT`, et à la fin d'une liaison Google sous verrou.
+
 ## Review Triage Log
+
+Deux relectures : sécurité, puis conformité et tests. Contrat initial tenu.
+
+- high, à corriger : une liaison Google commencée avant le changement pouvait aboutir après, avec un ancien JWT.
+- medium, à corriger : un ancien JWT d'admin pouvait encore inviter ou promouvoir un complice dans un groupe.
+- medium, à corriger : un compte Google déjà lié survit au changement sans que le membre en soit averti.
+- low, à corriger : aucun test ne vérifie que la date du changement est lue sous le verrou.
+- Reporté : premier mot de passe défini sans confirmation (issue dédiée) ; essais illimités du mot de passe actuel (#152).
 
 ## Design Notes
 
@@ -84,3 +97,7 @@ deferred: []
 ## Verification
 
 - `cd backend && go build ./... && go vet ./...`, `make test-backend`, `make test-unit`, `cd frontend && npm run check && npm run build`, ESLint sur les fichiers modifiés -- expected: aucune erreur
+
+## Auto Run Result
+
+Statut : `done`. Tous les points « à corriger » sont traités. En local : 372 tests Go, 218 tests Vitest, svelte-check, build et ESLint passent. SQL et scénarios Playwright exécutés par la CI de la PR 153. Les corrections n'ont pas eu de seconde relecture indépendante, seulement celle de l'agent principal.

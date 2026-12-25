@@ -15,6 +15,13 @@
     // Moyens de connexion inconnus : le formulaire habituel, que le backend contrôle.
     let hasPassword = $derived(data.loginMethods?.has_password ?? true);
 
+    // Google désactivé, ce compte lié ne permet plus de se connecter.
+    let linkedGoogle = $derived(
+        data.googleEnabled
+            ? data.loginMethods?.identities.find((identity) => identity.provider === 'google')
+            : undefined
+    );
+
     // `?google=` reste dans l'URL : il ne décrit plus rien après une action sur la page.
     let googleStatus = $derived.by(() => {
         if (form?.googleUnlinked) return 'Votre compte Google est délié.';
@@ -40,6 +47,15 @@
             Vos autres appareils seront déconnectés. Vos tokens d'accès API seront révoqués : il faudra en
             créer de nouveaux.
         </p>
+        {#if linkedGoogle}
+            <p class="mt-3 rounded-md bg-amber-50 p-3 text-sm break-words text-amber-800 dark:bg-amber-900/20 dark:text-amber-300">
+                Le compte Google {#if linkedGoogle.email}<strong>{linkedGoogle.email}</strong>{:else}lié{/if} pourra
+                toujours se connecter à ce compte Setly après le changement. S'il n'est pas à vous,
+                <a href="#login-methods" class="font-semibold underline">déliez-le</a>{hasPassword
+                    ? '.'
+                    : ' dès que votre mot de passe est défini.'}
+            </p>
+        {/if}
         <form
                 method="POST"
                 action={hasPassword ? '?/changePassword' : '?/setPassword'}

@@ -310,3 +310,135 @@ func TestChangePasswordConcurrent(t *testing.T) {
 		})
 	}
 }
+
+// holdUserLock bloque les transactions qui verrouillent le compte, jusqu'à l'appel de la
+// fonction retournée.
+func (f passwordFixture) holdUserLock(t *testing.T, userID int) (release func()) {
+	t.Helper()
+	ctx := context.Background()
+	tx, err := f.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { tx.Rollback(ctx) }) // sans effet après release
+	if _, err := tx.Exec(ctx, `SELECT 1 FROM users WHERE id = $1 FOR NO KEY UPDATE`, userID); err != nil {
+		t.Fatalf("verrouillage du compte: %v", err)
+	}
+	return func() {
+		if err := tx.Rollback(ctx); err != nil {
+			t.Errorf("libération du compte: %v", err)
+		}
+	}
+}
+
+// waitForBlocked attend que `want` transactions soient bloquées par un verrou.
+func (f passwordFixture) waitForBlocked(t *testing.T, want int) {
+	t.Helper()
+	query := `
+		SELECT COUNT(*) FROM pg_stat_activity
+		WHERE datname = current_database() AND cardinality(pg_blocking_pids(pid)) > 0`
+	blocked := 0
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+		if err := f.pool.QueryRow(context.Background(), query).Scan(&blocked); err != nil {
+			t.Fatalf("lecture des verrous: %v", err)
+		}
+		if blocked >= want {
+			return
+		}
+	}
+	t.Fatalf("%d transactions bloquées, attendu %d", blocked, want)
+}
+
+// Lue avant le verrou, la date serait antérieure à des JWT dont la session est créée
+// pendant l'attente : ils passeraient pour postérieurs au changement.
+func TestChangePasswordReadsDateUnderLock(t *testing.T) {
+	f := newPasswordFixture(t)
+	ctx := context.Background()
+	userID, prefix := seedUser(t, f.pool)
+
+	if changedAt, err := f.users.GetPasswordChangedAt(ctx, userID); err != nil || changedAt != nil {
+		t.Fatalf("avant tout changement: %v, %v", changedAt, err)
+	}
+
+	release := f.holdUserLock(t, userID)
+	done := make(chan error, 1)
+	go func() {
+		_, err := f.users.ChangePassword(ctx, change(userID, prefix, ""))
+		done <- err
+	}()
+	f.waitForBlocked(t, 1)
+	blockedAt := time.Now().Truncate(time.Microsecond) // précision de PostgreSQL
+	release()
+	if err := <-done; err != nil {
+		t.Fatalf("changement: %v", err)
+	}
+
+	changedAt, err := f.users.GetPasswordChangedAt(ctx, userID)
+	if err != nil || changedAt == nil {
+		t.Fatalf("date du changement: %v, %v", changedAt, err)
+	}
+	if changedAt.Before(blockedAt) {
+		t.Errorf("date du changement %v lue avant le verrou (%v)", changedAt, blockedAt)
+	}
+}
+
+func TestLinkIdentityAfterPasswordChange(t *testing.T) {
+	f := newPasswordFixture(t)
+	ctx := context.Background()
+	identities := &repository.PgUserIdentityRepository{DB: f.pool}
+	linked := func(t *testing.T, userID int) int {
+		t.Helper()
+		list, err := identities.ListByUserID(ctx, userID)
+		if err != nil {
+			t.Fatalf("lecture des identités: %v", err)
+		}
+		return len(list)
+	}
+
+	t.Run("après le changement", func(t *testing.T) {
+		userID, prefix := seedUser(t, f.pool)
+		before := time.Now()
+		if _, err := f.users.ChangePassword(ctx, change(userID, prefix, "")); err != nil {
+			t.Fatal(err)
+		}
+		for name, issuedAt := range map[string]time.Time{"JWT antérieur": before, "JWT sans date": {}} {
+			if err := identities.Link(ctx, userID, external("google", prefix), issuedAt); !errors.Is(err, repository.ErrSessionOutdated) {
+				t.Errorf("%s: %v", name, err)
+			}
+		}
+		if got := linked(t, userID); got != 0 {
+			t.Errorf("identités liées = %d", got)
+		}
+		if err := identities.Link(ctx, userID, external("google", prefix), time.Now()); err != nil {
+			t.Errorf("JWT de la nouvelle session: %v", err)
+		}
+	})
+
+	// La liaison arrive pendant le changement, qui attend déjà le verrou : elle doit
+	// l'attendre à son tour, puis voir sa date.
+	t.Run("pendant le changement", func(t *testing.T) {
+		userID, prefix := seedUser(t, f.pool)
+		issuedAt := time.Now()
+		release := f.holdUserLock(t, userID)
+
+		changed, link := make(chan error, 1), make(chan error, 1)
+		go func() {
+			_, err := f.users.ChangePassword(ctx, change(userID, prefix, ""))
+			changed <- err
+		}()
+		f.waitForBlocked(t, 1)
+		go func() { link <- identities.Link(ctx, userID, external("google", prefix), issuedAt) }()
+		f.waitForBlocked(t, 2)
+		release()
+
+		if err := <-changed; err != nil {
+			t.Fatalf("changement: %v", err)
+		}
+		if err := <-link; !errors.Is(err, repository.ErrSessionOutdated) {
+			t.Errorf("liaison: %v", err)
+		}
+		if got := linked(t, userID); got != 0 {
+			t.Errorf("identités liées = %d", got)
+		}
+	})
+}

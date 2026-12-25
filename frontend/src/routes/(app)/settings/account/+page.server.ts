@@ -1,6 +1,7 @@
 import { fail, redirect, type Cookies } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
 import type { ApiToken, CreatedApiToken, LoginMethods } from '$lib/types';
+import { requireCurrentSession, withCurrentSession } from '$lib/server/currentSession';
 import { isGoogleEnabled } from '$lib/server/google';
 import { clearSessionCookies, setSessionCookies, type SessionResponse } from '$lib/server/session';
 
@@ -31,15 +32,20 @@ async function finishPasswordChange(response: Response, cookies: Cookies): Promi
     throw redirect(303, '/');
 }
 
-export const load: PageServerLoad = async ({ fetch }) => {
-    const [apiTokens, loginMethods] = await Promise.all([
-        loadOrNull<ApiToken[]>(fetch, '/api/user/api-tokens'),
-        loadOrNull<LoginMethods>(fetch, '/api/user/identities')
-    ]);
+export const load: PageServerLoad = async ({ fetch, url, locals }) => {
+    // Une navigation côté client ne relance pas le layout, qui fait le même contrôle.
+    if (!locals.user) throw redirect(303, '/login');
+
+    const [apiTokens, loginMethods] = await withCurrentSession({ fetch, url }, (fetch) =>
+        Promise.all([
+            loadOrNull<ApiToken[]>(fetch, '/api/user/api-tokens'),
+            loadOrNull<LoginMethods>(fetch, '/api/user/identities')
+        ])
+    );
     return { apiTokens, loginMethods, googleEnabled: isGoogleEnabled() };
 };
 
-export const actions: Actions = {
+export const actions = requireCurrentSession({
     changePassword: async ({ request, fetch, cookies }) => {
         const data = await request.formData();
         const currentPassword = data.get('current_password');
@@ -187,4 +193,4 @@ export const actions: Actions = {
             return fail(500, { revokeError: 'Impossible de révoquer le token.' });
         }
     }
-};
+} satisfies Actions);

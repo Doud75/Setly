@@ -1,7 +1,8 @@
 import { fail } from '@sveltejs/kit';
+import { requireCurrentSession } from '$lib/server/currentSession';
 import type { Actions } from './$types';
 
-export const actions: Actions = {
+export const actions = requireCurrentSession({
     removeMember: async ({ request, fetch, locals }) => {
         const bandId = locals.activeBandId;
         const data = await request.formData();
@@ -45,4 +46,4 @@ export const actions: Actions = {
 
         return { roleSuccess: true, updatedUserId: Number(userId), newRole: role };
     }
-};
+} satisfies Actions);

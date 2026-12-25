@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"setlist/api/model"
+	"setlist/auth"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -15,6 +16,8 @@ var (
 	ErrDuplicateUsername = errors.New("username already exists")
 	// ErrPasswordChanged : le mot de passe n'est plus celui que l'appelant a vérifié.
 	ErrPasswordChanged = errors.New("password changed since it was verified")
+	// ErrSessionOutdated : la session date d'avant le dernier changement de mot de passe.
+	ErrSessionOutdated = errors.New("session predates the last password change")
 )
 
 type UserRepository interface {
@@ -27,6 +30,7 @@ type UserRepository interface {
 	GetUserRoleInBand(ctx context.Context, userID int, bandID int) (string, error)
 	FindUserByUsername(ctx context.Context, username string) (model.User, error)
 	FindUserByID(ctx context.Context, id int) (model.User, error)
+	GetPasswordChangedAt(ctx context.Context, userID int) (*time.Time, error)
 	ChangePassword(ctx context.Context, change model.PasswordChange) (sessionOpened bool, err error)
 	FindBandsByUserID(ctx context.Context, userID int) ([]model.Band, error)
 	FindBandsWithRoleByUserID(ctx context.Context, userID int) ([]model.BandWithRole, error)
@@ -197,6 +201,30 @@ func (r *PgUserRepository) FindUserByID(ctx context.Context, id int) (model.User
 		return model.User{}, err
 	}
 	return user, nil
+}
+
+// GetPasswordChangedAt retourne nil si le mot de passe n'a jamais changé.
+func (r *PgUserRepository) GetPasswordChangedAt(ctx context.Context, userID int) (*time.Time, error) {
+	var changedAt *time.Time
+	err := r.DB.QueryRow(ctx, `SELECT password_changed_at FROM users WHERE id = $1`, userID).Scan(&changedAt)
+	return changedAt, err
+}
+
+// requireCurrentSession retourne ErrSessionOutdated si la session a été émise avant le
+// dernier changement de mot de passe. Le compte reste verrouillé jusqu'à la fin de la
+// transaction : ce qu'elle écrit ne peut pas suivre un changement sans l'avoir vu. Le
+// verrou de la clé étrangère ne suffirait pas, il n'entre pas en conflit avec celui de
+// ChangePassword.
+func requireCurrentSession(ctx context.Context, tx pgx.Tx, userID int, issuedAt time.Time) error {
+	var changedAt *time.Time
+	err := tx.QueryRow(ctx, `SELECT password_changed_at FROM users WHERE id = $1 FOR SHARE`, userID).Scan(&changedAt)
+	if err != nil {
+		return err
+	}
+	if auth.PredatesPasswordChange(issuedAt, changedAt) {
+		return ErrSessionOutdated
+	}
+	return nil
 }
 
 // ChangePassword écrit le mot de passe, révoque les tokens d'accès personnels et ferme

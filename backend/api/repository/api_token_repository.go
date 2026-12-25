@@ -4,18 +4,13 @@ import (
 	"context"
 	"errors"
 	"setlist/api/model"
-	"setlist/auth"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-var (
-	ErrAPITokenNotFound = errors.New("api token not found")
-	// ErrSessionOutdated : la session date d'avant le dernier changement de mot de passe.
-	ErrSessionOutdated = errors.New("session predates the last password change")
-)
+var ErrAPITokenNotFound = errors.New("api token not found")
 
 type APITokenRepository interface {
 	Create(ctx context.Context, token *model.APIToken, sessionIssuedAt time.Time) error
@@ -29,9 +24,8 @@ type PgAPITokenRepository struct {
 	DB *pgxpool.Pool
 }
 
-// Create refuse une session émise avant le dernier changement de mot de passe. Le compte
-// est verrouillé jusqu'à l'insertion : un changement simultané révoque ce token, ou le
-// fait refuser.
+// Create refuse une session émise avant le dernier changement de mot de passe. Voir
+// requireCurrentSession.
 func (r *PgAPITokenRepository) Create(ctx context.Context, token *model.APIToken, sessionIssuedAt time.Time) error {
 	tx, err := r.DB.Begin(ctx)
 	if err != nil {
@@ -39,13 +33,8 @@ func (r *PgAPITokenRepository) Create(ctx context.Context, token *model.APIToken
 	}
 	defer tx.Rollback(ctx)
 
-	var passwordChangedAt *time.Time
-	err = tx.QueryRow(ctx, `SELECT password_changed_at FROM users WHERE id = $1 FOR SHARE`, token.UserID).Scan(&passwordChangedAt)
-	if err != nil {
+	if err := requireCurrentSession(ctx, tx, token.UserID, sessionIssuedAt); err != nil {
 		return err
-	}
-	if auth.PredatesPasswordChange(sessionIssuedAt, passwordChangedAt) {
-		return ErrSessionOutdated
 	}
 
 	query := `

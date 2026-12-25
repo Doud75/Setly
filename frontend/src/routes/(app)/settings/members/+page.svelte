@@ -1,5 +1,6 @@
 <script lang="ts">
     import { enhance } from '$app/forms';
+    import { invalidateAll } from '$app/navigation';
     import type { ActionData, PageData } from './$types';
 
     let inviteLink = $state('');
@@ -20,6 +21,12 @@
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ role: 'member' })
             });
+            if (res.status === 401) {
+                // Renouvelle la session, ou mène à la page de connexion.
+                await invalidateAll();
+                inviteLinkError = 'Votre session a été renouvelée. Réessayez.';
+                return;
+            }
             if (!res.ok) {
                 inviteLinkError = "Impossible de générer le lien d'invitation.";
                 return;

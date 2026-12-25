@@ -13,6 +13,7 @@ import (
 	context "context"
 	reflect "reflect"
 	model "setlist/api/model"
+	time "time"
 
 	gomock "go.uber.org/mock/gomock"
 )
@@ -219,6 +220,21 @@ func (m *MockUserRepository) GetMembersByBandID(ctx context.Context, bandID int)
 func (mr *MockUserRepositoryMockRecorder) GetMembersByBandID(ctx, bandID any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetMembersByBandID", reflect.TypeOf((*MockUserRepository)(nil).GetMembersByBandID), ctx, bandID)
+}
+
+// GetPasswordChangedAt mocks base method.
+func (m *MockUserRepository) GetPasswordChangedAt(ctx context.Context, userID int) (*time.Time, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetPasswordChangedAt", ctx, userID)
+	ret0, _ := ret[0].(*time.Time)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetPasswordChangedAt indicates an expected call of GetPasswordChangedAt.
+func (mr *MockUserRepositoryMockRecorder) GetPasswordChangedAt(ctx, userID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetPasswordChangedAt", reflect.TypeOf((*MockUserRepository)(nil).GetPasswordChangedAt), ctx, userID)
 }
 
 // GetUserRoleInBand mocks base method.

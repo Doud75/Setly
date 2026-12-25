@@ -99,7 +99,8 @@ En deux mots :
 
 `PUT /api/user/password` ferme toutes les sessions du compte. Avec un `refresh_token` valide dans le corps, sa
 réponse contient la nouvelle session de l'appareil (`session`), sinon `session` vaut `null` et il faut se
-reconnecter. `POST /api/user/api-tokens` refuse ensuite (`401`) les JWT émis avant le changement.
+reconnecter. Les routes de compte et de groupe fermées aux PAT (`middleware.DenyPAT`) refusent
+ensuite les JWT émis avant le changement (`401`, code `SESSION_OUTDATED`).
 
 Trois règles transverses :
 

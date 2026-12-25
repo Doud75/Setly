@@ -442,7 +442,7 @@
                 "password"
               ]
             },
-            "description": "Le mot de passe actuel est vérifié ; le nouveau ne peut pas être vide. Un compte sans mot de passe omet `current_password`.\n\nToutes les sessions du compte sont fermées et ses tokens d'accès révoqués. Avec un `refresh_token` valide de ce compte, la réponse contient la nouvelle session (`session`) et le script de test met à jour `token` et `refreshToken`. Sinon `session` vaut `null` : relance **Connexion**.\n\n⚠️ Si tu lances cette requête, pense à mettre à jour la variable `password`.",
+            "description": "Le mot de passe actuel est vérifié ; le nouveau ne peut pas être vide. Un compte sans mot de passe omet `current_password`.\n\nToutes les sessions du compte sont fermées et ses tokens d'accès révoqués. Avec un `refresh_token` valide de ce compte, la réponse contient la nouvelle session (`session`) et le script de test met à jour `token` et `refreshToken`. Sinon `session` vaut `null` : relance **Connexion**. Les routes de compte et de groupe fermées aux tokens d'accès personnels refusent ensuite les anciens JWT (`401`, code `SESSION_OUTDATED`).\n\n⚠️ Si tu lances cette requête, pense à mettre à jour la variable `password`.",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"current_password\": \"{{password}}\",\n  \"new_password\": \"nouveauMotDePasse123\",\n  \"refresh_token\": \"{{refreshToken}}\"\n}",
@@ -489,7 +489,7 @@
                 "api-tokens"
               ]
             },
-            "description": "Le token en clair (`token`) n'est présent que dans cette réponse. `expires_in_days` : de 1 à 365, ou `null` pour ne jamais expirer.\n\nRéservée aux sessions JWT, comme toute la gestion des tokens. `401` si le JWT date d'avant le dernier changement de mot de passe.",
+            "description": "Le token en clair (`token`) n'est présent que dans cette réponse. `expires_in_days` : de 1 à 365, ou `null` pour ne jamais expirer.\n\nRéservée aux sessions JWT, comme toute la gestion des tokens.",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"name\": \"Mon script\",\n  \"scopes\": [\n    \"songs:read\",\n    \"setlists:read\"\n  ],\n  \"expires_in_days\": 90\n}",

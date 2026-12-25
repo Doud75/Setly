@@ -99,6 +99,27 @@ describe('page du compte', () => {
 		expect(text()).toContain("Vos tokens d'accès API seront révoqués");
 	});
 
+	it.each([
+		['email connu', true, google, 'Le compte Google zoe@exemple.test pourra', 'déliez-le.'],
+		['email inconnu', true, { ...google, email: null }, 'Le compte Google lié pourra', 'déliez-le.'],
+		['sans mot de passe', false, google, 'zoe@exemple.test', 'dès que votre mot de passe est défini.']
+	])('prévient que Google permet toujours de se connecter : %s', (_name, hasPassword, identity, ...expected) => {
+		account(hasPassword, [identity]);
+		const link = document.querySelector('a[href="#login-methods"]');
+		const warning = link?.closest('p')?.textContent?.replace(/\s+/g, ' ');
+		for (const part of expected) expect(warning).toContain(part);
+		expect(document.querySelector('#login-methods')?.textContent).toContain('Google');
+	});
+
+	it.each([
+		['aucun compte lié', [], true],
+		['Google désactivé', [google], false]
+	])('ne prévient pas : %s', (_name, identities, googleEnabled) => {
+		const data = { apiTokens: [], loginMethods: { has_password: true, identities }, googleEnabled };
+		account(true, [], { data });
+		expect(document.querySelector('a[href="#login-methods"]')).toBeNull();
+	});
+
 	it("montre le résultat du passage par Google, jusqu'à la prochaine action", async () => {
 		account(true, [google], {}, '/settings/account?google=linked');
 		expect(text()).toContain('Votre compte Google est lié.');

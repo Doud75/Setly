@@ -1,4 +1,5 @@
 import { fail, redirect } from '@sveltejs/kit';
+import { requireCurrentSession } from '$lib/server/currentSession';
 import { SESSION_COOKIE_MAX_AGE } from '$lib/server/session';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -19,7 +20,7 @@ export const load: PageServerLoad = async ({ fetch, locals }) => {
     };
 };
 
-export const actions: Actions = {
+export const actions = requireCurrentSession({
     createBand: async ({ request, fetch, cookies }) => {
         const formData = await request.formData();
         const name = formData.get('name')?.toString()?.trim() ?? '';
@@ -135,4 +136,4 @@ export const actions: Actions = {
 
         throw redirect(303, `/dashboard?left=${encodeURIComponent(bandName)}`);
     }
-};
+} satisfies Actions);

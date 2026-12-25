@@ -114,12 +114,15 @@ func TestAPITokenHandler_Create_SessionIssuedAt(t *testing.T) {
 			req := httptest.NewRequest(http.MethodPost, "/api/user/api-tokens", strings.NewReader(`{"name":"script","scopes":["songs:read"]}`))
 			req.Header.Set("Authorization", "Bearer "+tt.token)
 			rec := httptest.NewRecorder()
-			middleware.JWTAuthUserOnly(secret, middleware.PATAuth{})(middleware.DenyPAT, Wrap(h.Create)).ServeHTTP(rec, req)
+			// Le changement a lieu après le contrôle du middleware : c'est le dépôt qui refuse.
+			users := mocks.NewMockUserRepository(gomock.NewController(t))
+			users.EXPECT().GetPasswordChangedAt(gomock.Any(), 7).Return(nil, nil)
+			middleware.JWTAuthUserOnly(secret, users, middleware.PATAuth{})(middleware.DenyPAT, Wrap(h.Create)).ServeHTTP(rec, req)
 
 			if !got.Equal(tt.want) {
 				t.Errorf("date transmise = %v, attendu %v", got, tt.want)
 			}
-			if rec.Code != http.StatusUnauthorized || errorCode(t, rec) != apierror.ErrUnauthorized {
+			if rec.Code != http.StatusUnauthorized || errorCode(t, rec) != apierror.ErrSessionOutdated {
 				t.Errorf("obtenu %d %s, attendu 401", rec.Code, rec.Body)
 			}
 		})

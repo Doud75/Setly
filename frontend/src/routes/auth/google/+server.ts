@@ -30,7 +30,9 @@ export const POST: RequestHandler = async ({ request, cookies, fetch, locals }) 
 				})
 			: await fetch('/api/auth/google/start', { method: 'POST' });
 	if (!response.ok) {
-		throw redirect(303, withGoogleResult(from, await googleFailure(response), redirectTo));
+		const result = await googleFailure(response);
+		const page = result === 'session' ? '/login' : from;
+		throw redirect(303, withGoogleResult(page, result, redirectTo));
 	}
 
 	const { authorization_url, state } = await response.json();

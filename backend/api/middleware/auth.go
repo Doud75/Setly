@@ -2,6 +2,8 @@ package middleware
 
 import (
 	"context"
+	"errors"
+	"log"
 	"net/http"
 	"setlist/api/apierror"
 	"setlist/api/repository"
@@ -10,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/golang-jwt/jwt/v5"
+	"github.com/jackc/pgx/v5"
 )
 
 type ContextKey string
@@ -30,7 +33,7 @@ type Middleware func(access PATAccess, next http.Handler) http.Handler
 func JWTAuth(jwtSecret string, userRepo repository.UserRepository, pat PATAuth) Middleware {
 	return func(access PATAccess, next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			ctx, userID, ok := authenticate(w, r, jwtSecret, pat, access)
+			ctx, userID, ok := authenticate(w, r, jwtSecret, userRepo, pat, access)
 			if !ok {
 				return
 			}
@@ -64,10 +67,10 @@ func JWTAuth(jwtSecret string, userRepo repository.UserRepository, pat PATAuth) 
 }
 
 // JWTAuthUserOnly authentifie l'appelant sans exiger de groupe.
-func JWTAuthUserOnly(jwtSecret string, pat PATAuth) Middleware {
+func JWTAuthUserOnly(jwtSecret string, userRepo repository.UserRepository, pat PATAuth) Middleware {
 	return func(access PATAccess, next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			ctx, _, ok := authenticate(w, r, jwtSecret, pat, access)
+			ctx, _, ok := authenticate(w, r, jwtSecret, userRepo, pat, access)
 			if !ok {
 				return
 			}
@@ -85,7 +88,7 @@ func JWTAuthUserOnly(jwtSecret string, pat PATAuth) Middleware {
 
 // authenticate identifie l'appelant à partir de l'en-tête Authorization et l'ajoute au
 // contexte de la requête. En cas de refus, la réponse d'erreur est déjà écrite.
-func authenticate(w http.ResponseWriter, r *http.Request, jwtSecret string, pat PATAuth, access PATAccess) (context.Context, int, bool) {
+func authenticate(w http.ResponseWriter, r *http.Request, jwtSecret string, userRepo repository.UserRepository, pat PATAuth, access PATAccess) (context.Context, int, bool) {
 	authHeader := r.Header.Get("Authorization")
 	if authHeader == "" {
 		apierror.Write(w, apierror.Unauthorized("En-tête d'autorisation manquant."))
@@ -107,8 +110,33 @@ func authenticate(w http.ResponseWriter, r *http.Request, jwtSecret string, pat 
 	if !ok {
 		return nil, 0, false
 	}
+	if access.scope == "" && !requireCurrentSession(w, r, userRepo, claims) {
+		return nil, 0, false
+	}
 	ctx := context.WithValue(r.Context(), UserIDKey, claims.UserID)
 	return context.WithValue(ctx, SessionIssuedAtKey, claims.IssueTime()), claims.UserID, true
+}
+
+// requireCurrentSession refuse un JWT émis avant le dernier changement de mot de passe.
+// Il est lié à DenyPAT, donc à la valeur zéro de PATAccess : une route de compte ou de
+// groupe ne peut pas l'omettre. Les autres routes acceptent ce JWT jusqu'à son
+// expiration, sans lire la base.
+func requireCurrentSession(w http.ResponseWriter, r *http.Request, userRepo repository.UserRepository, claims *auth.JWTClaims) bool {
+	changedAt, err := userRepo.GetPasswordChangedAt(r.Context(), claims.UserID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		apierror.Write(w, apierror.Unauthorized("Token invalide."))
+		return false
+	}
+	if err != nil {
+		log.Printf("[ERROR][auth] date du changement de mot de passe: %v", err)
+		apierror.Write(w, apierror.InternalError("vérification de la session"))
+		return false
+	}
+	if auth.PredatesPasswordChange(claims.IssueTime(), changedAt) {
+		apierror.Write(w, apierror.SessionOutdated())
+		return false
+	}
+	return true
 }
 
 func validateJWT(w http.ResponseWriter, tokenString string, jwtSecret string) (*auth.JWTClaims, bool) {

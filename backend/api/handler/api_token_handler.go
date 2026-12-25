@@ -20,7 +20,7 @@ func mapAPITokenError(err error, operation string) error {
 	case errors.Is(err, repository.ErrAPITokenNotFound):
 		return apierror.NotFound("Token")
 	case errors.Is(err, repository.ErrSessionOutdated):
-		return apierror.Unauthorized("Votre mot de passe a changé depuis l'ouverture de cette session. Reconnectez-vous.")
+		return apierror.SessionOutdated()
 	case errors.As(err, &ve):
 		return apierror.ValidationFailed(ve.Msg)
 	default:

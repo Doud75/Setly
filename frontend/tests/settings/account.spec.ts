@@ -218,12 +218,12 @@ test.describe('Settings - Account Page (other devices)', () => {
         await page.waitForURL('/');
         await expect(page.getByRole('heading', { name: `Active ${ts}` })).toBeVisible();
 
-        // Sans son JWT, encore valable jusqu'à 30 minutes, chaque appareil doit renouveler sa session.
-        await otherDevice.clearCookies({ name: 'jwt_token' });
+        // Son ancien JWT, refusé par les routes du compte, ne peut plus être renouvelé.
         await otherPage.goto('/settings/account');
         await otherPage.waitForURL('/login');
         await otherDevice.close();
 
+        // Sans son JWT, cet appareil doit renouveler sa nouvelle session.
         await page.context().clearCookies({ name: 'jwt_token' });
         await page.goto('/settings/account');
         await expect(page.getByRole('heading', { name: 'Mon Compte' })).toBeVisible();

@@ -18,7 +18,13 @@ function cookieJar(values: Record<string, string> = {}) {
 function run(handler: unknown, fetch: FakeFetch, fields: Record<string, string> = {}, cookies = cookieJar()) {
     const formData = new FormData();
     for (const [name, value] of Object.entries(fields)) formData.set(name, value);
-    return (handler as Handler)({ fetch, cookies, request: { formData: async () => formData } });
+    return (handler as Handler)({
+        fetch,
+        cookies,
+        url: new URL('http://localhost/settings/account'),
+        locals: { user: { id: 1 } },
+        request: { formData: async () => formData }
+    });
 }
 
 beforeEach(() => {
