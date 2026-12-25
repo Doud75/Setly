@@ -17,6 +17,12 @@ Les catégories utilisées sont : `Ajouté`, `Modifié`, `Déprécié`, `Retiré
 - Tous les workflows GitHub Actions s'exécutent sur `ubuntu-24.04`, déploiement compris, au lieu de suivre
   `ubuntu-latest` et ses changements d'OS ([#128](https://github.com/Doud75/Setly/issues/128)).
 
+### Corrigé
+
+- Utiliser Setly sur un appareil ne déconnecte plus les autres : chaque renouvellement de session remplace
+  le token utilisé au lieu d'en ajouter un, jusqu'à 10 appareils peuvent rester connectés, et une session
+  dure 180 jours après la dernière utilisation ([#129](https://github.com/Doud75/Setly/issues/129)).
+
 ## [0.3.0] - 2026-11-17
 
 ### Ajouté

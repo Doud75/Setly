@@ -1,4 +1,5 @@
 import { redirect } from '@sveltejs/kit';
+import { SESSION_COOKIE_MAX_AGE } from '$lib/server/session';
 import type { Actions } from './$types';
 
 export const actions: Actions = {
@@ -11,7 +12,7 @@ export const actions: Actions = {
                 path: '/',
                 httpOnly: true,
                 secure: process.env.NODE_ENV === 'production',
-                maxAge: 60 * 60 * 24 * 7,
+                maxAge: SESSION_COOKIE_MAX_AGE,
                 sameSite: 'lax'
             });
         }
