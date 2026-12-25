@@ -796,7 +796,7 @@
             "description": "Seul `title` est obligatoire ; les autres champs acceptent `null`.\n\n`instrumentation` est un objet JSON libre.",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"title\": \"Nouvelle chanson\",\n  \"duration_seconds\": 210,\n  \"tempo\": 120,\n  \"song_key\": \"Am\",\n  \"album_name\": \"Premier album\",\n  \"lyrics\": \"Couplet 1...\",\n  \"links\": \"https://open.spotify.com/track/...\",\n  \"instrumentation\": {\n    \"guitare\": \"Alice\",\n    \"batterie\": \"Bob\"\n  }\n}",
+              "raw": "{\n  \"title\": \"Nouvelle chanson\",\n  \"duration_seconds\": 210,\n  \"tempo\": 120,\n  \"song_key\": \"Am\",\n  \"album_name\": \"Premier album\",\n  \"lyrics\": \"Couplet 1...\",\n  \"links\": \"https://open.spotify.com/track/...\",\n  \"energy\": \"intense\",\n  \"instrumentation\": {\n    \"guitare\": \"Alice\",\n    \"batterie\": \"Bob\"\n  }\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -909,7 +909,7 @@
             "description": "Remplace l'ensemble des champs : renvoie l'objet complet, pas seulement les champs modifiés.",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"title\": \"Chanson modifiée\",\n  \"duration_seconds\": 240,\n  \"tempo\": 128,\n  \"song_key\": \"C\",\n  \"album_name\": \"Premier album\",\n  \"lyrics\": null,\n  \"links\": null,\n  \"instrumentation\": {\n    \"guitare\": \"Alice\"\n  }\n}",
+              "raw": "{\n  \"title\": \"Chanson modifiée\",\n  \"duration_seconds\": 240,\n  \"tempo\": 128,\n  \"song_key\": \"C\",\n  \"album_name\": \"Premier album\",\n  \"lyrics\": null,\n  \"links\": null,\n  \"energy\": null,\n  \"instrumentation\": {\n    \"guitare\": \"Alice\"\n  }\n}",
               "options": {
                 "raw": {
                   "language": "json"

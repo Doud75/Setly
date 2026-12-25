@@ -14,11 +14,14 @@ type SongHandler struct {
 // mapSongError translates the song service's sentinel errors into typed API
 // errors; anything else is reported as an internal error on the operation.
 func mapSongError(err error, operation string) error {
+	var ve *service.ValidationError
 	switch {
 	case errors.Is(err, service.ErrSongNotFound):
 		return apierror.NotFound("Chanson")
 	case errors.Is(err, service.ErrSongTitleRequired):
 		return apierror.ValidationFailed("Le titre de la chanson est requis.")
+	case errors.As(err, &ve):
+		return apierror.ValidationFailed(ve.Msg)
 	default:
 		return apierror.InternalError(operation)
 	}

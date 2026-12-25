@@ -28,6 +28,7 @@ type CreateSongPayload struct {
 	AlbumName       *string          `json:"album_name"`
 	Instrumentation *json.RawMessage `json:"instrumentation"`
 	Links           *string          `json:"links"`
+	Energy          *string          `json:"energy"`
 }
 
 type UpdateSongPayload = CreateSongPayload
@@ -45,7 +46,25 @@ func ptrInt32(v *int) *int32 {
 	return &v32
 }
 
-func (s SongService) buildSong(bandID int, payload CreateSongPayload) model.Song {
+// normalizeEnergy turns an empty energy into nil and rejects unknown values.
+func normalizeEnergy(energy *string) (*string, error) {
+	if energy == nil || *energy == "" {
+		return nil, nil
+	}
+	switch *energy {
+	case "calme", "modéré", "intense":
+		return energy, nil
+	default:
+		return nil, &ValidationError{Msg: "L'énergie doit être « calme », « modéré » ou « intense »."}
+	}
+}
+
+func (s SongService) buildSong(bandID int, payload CreateSongPayload) (model.Song, error) {
+	energy, err := normalizeEnergy(payload.Energy)
+	if err != nil {
+		return model.Song{}, err
+	}
+
 	song := model.Song{
 		BandID:          bandID,
 		Title:           payload.Title,
@@ -55,13 +74,14 @@ func (s SongService) buildSong(bandID int, payload CreateSongPayload) model.Song
 		Lyrics:          payload.Lyrics,
 		AlbumName:       payload.AlbumName,
 		Links:           payload.Links,
+		Energy:          energy,
 	}
 	if payload.Instrumentation != nil {
 		song.Instrumentation = *payload.Instrumentation
 	} else {
 		song.Instrumentation = json.RawMessage("null")
 	}
-	return song
+	return song, nil
 }
 
 func (s SongService) Create(ctx context.Context, payload CreateSongPayload, bandID int) (model.Song, error) {
@@ -69,7 +89,10 @@ func (s SongService) Create(ctx context.Context, payload CreateSongPayload, band
 		return model.Song{}, ErrSongTitleRequired
 	}
 
-	song := s.buildSong(bandID, payload)
+	song, err := s.buildSong(bandID, payload)
+	if err != nil {
+		return model.Song{}, err
+	}
 
 	created, err := s.SongRepo.CreateSong(ctx, song)
 	if err != nil {
@@ -116,7 +139,10 @@ func (s SongService) Update(ctx context.Context, id int, bandID int, payload Upd
 		return model.Song{}, ErrSongTitleRequired
 	}
 
-	song := s.buildSong(bandID, payload)
+	song, err := s.buildSong(bandID, payload)
+	if err != nil {
+		return model.Song{}, err
+	}
 	song.ID = id
 
 	updated, err := s.SongRepo.UpdateSong(ctx, song)

@@ -143,6 +143,7 @@ func TestMapSongError(t *testing.T) {
 	}{
 		{"song not found -> 404", service.ErrSongNotFound, http.StatusNotFound, apierror.ErrNotFound},
 		{"title required -> 400", service.ErrSongTitleRequired, http.StatusBadRequest, apierror.ErrValidationFailed},
+		{"validation error -> 400", &service.ValidationError{Msg: "énergie inconnue"}, http.StatusBadRequest, apierror.ErrValidationFailed},
 		{"unexpected error -> 500", errors.New("db down"), http.StatusInternalServerError, apierror.ErrInternal},
 	}
 

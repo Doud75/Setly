@@ -1,16 +1,19 @@
 <script lang="ts">
     import type { PageData } from './$types';
     import { formatDuration } from '$lib/utils/utils';
-    import type {Song} from "$lib/types";
+    import type {Song, SongEnergy} from "$lib/types";
+    import { ENERGY_LABELS, ENERGY_OPTIONS } from '$lib/utils/energy';
     import { enhance } from '$app/forms';
 
     let { data }: { data: PageData } = $props();
 
-    let songs = $derived(data.songs ?? []);
+    let songs = $derived<Song[]>(data.songs ?? []);
+    let energyFilter = $state<SongEnergy | ''>('');
+    const filteredSongs = $derived(energyFilter ? songs.filter((song) => song.energy === energyFilter) : songs);
 
     const songsByAlbum = $derived.by(() => {
         const grouped: Record<string, Song[]> = {};
-        for (const song of songs) {
+        for (const song of filteredSongs) {
         const album = song.album_name ?? 'Sans Album';
             if (!grouped[album]) {
                 grouped[album] = [];
@@ -53,6 +56,24 @@
     </header>
 
     <div class="space-y-8">
+        {#if songs.length > 0}
+            <div class="flex items-center gap-3">
+                <label for="energy-filter" class="text-sm font-medium text-slate-900 dark:text-slate-200">
+                    Filtrer par énergie
+                </label>
+                <select
+                        id="energy-filter"
+                        bind:value={energyFilter}
+                        class="rounded-md border-0 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm ring-1 ring-inset ring-slate-300 focus:ring-2 focus:ring-inset focus:ring-indigo-500 dark:bg-slate-700 dark:text-white dark:ring-white/10"
+                >
+                    <option value="">Toutes</option>
+                    {#each ENERGY_OPTIONS as [value, label] (value)}
+                        <option {value}>{label}</option>
+                    {/each}
+                </select>
+            </div>
+        {/if}
+
         {#if Object.keys(songsByAlbum).length > 0}
             {#each Object.entries(songsByAlbum) as [album, albumSongs] (album)}
                 <div class="rounded-xl bg-white p-6 shadow-lg dark:bg-slate-800">
@@ -63,6 +84,12 @@
                                 <div class="min-w-0 flex-grow">
                                     <div class="flex items-center gap-3">
                                         <a href="/song/{song.id}" class="truncate font-semibold text-indigo-600 hover:underline dark:text-indigo-400">{song.title}</a>
+                                        {#if song.energy}
+                                            <span class="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-600 dark:bg-slate-700 dark:text-slate-300">
+                                                <span class="sr-only">Énergie :</span>
+                                                {ENERGY_LABELS[song.energy]}
+                                            </span>
+                                        {/if}
                                     </div>
                                     <div class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
                                         {#if song.duration_seconds !== null}
@@ -133,6 +160,10 @@
                     </ul>
                 </div>
             {/each}
+        {:else if songs.length > 0}
+            <p class="text-sm text-slate-500 dark:text-slate-400">
+                Aucune chanson ne correspond à cette énergie.
+            </p>
         {:else}
             <div
                     class="rounded-lg border-2 border-dashed border-slate-300 p-12 text-center dark:border-slate-700"

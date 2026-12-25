@@ -21,6 +21,8 @@ Les catégories utilisées sont : `Ajouté`, `Modifié`, `Déprécié`, `Retiré
 - Les éléments d'une setlist se réordonnent au clavier depuis leur poignée (Espace ou Entrée pour saisir
   et déposer, flèches pour déplacer, Échap pour annuler), avec des annonces en français pour les lecteurs
   d'écran ([#85](https://github.com/Doud75/Setly/issues/85)).
+- Une énergie optionnelle (calme, modéré, intense) sur les chansons, affichée et filtrable dans la
+  bibliothèque ([#90](https://github.com/Doud75/Setly/issues/90)).
 
 ### Modifié
 
