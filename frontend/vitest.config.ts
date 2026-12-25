@@ -15,6 +15,9 @@ export default defineConfig({
         conditions: [...defaultClientConditions],
         alias: {
             '$lib': path.resolve(__dirname, './src/lib'),
+            '$app/forms': path.resolve(__dirname, './tests/stubs/appForms.ts'),
+            '$app/state': path.resolve(__dirname, './tests/stubs/appState.ts'),
+            '$app/stores': path.resolve(__dirname, './tests/stubs/appStores.ts'),
             '$env/dynamic/private': path.resolve(__dirname, './tests/server/privateEnvStub.ts')
         }
     }

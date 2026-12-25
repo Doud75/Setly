@@ -11,6 +11,16 @@ type Config struct {
 	RateLimitEnabled bool
 	RedisURL         string
 	TrustedProxies   string
+
+	GoogleClientID     string
+	GoogleClientSecret string
+	GoogleRedirectURL  string
+}
+
+// GoogleEnabled indique si la connexion Google est configurée. Une configuration
+// partielle la désactive.
+func (c Config) GoogleEnabled() bool {
+	return c.GoogleClientID != "" && c.GoogleClientSecret != "" && c.GoogleRedirectURL != ""
 }
 
 func Load() Config {
@@ -40,5 +50,9 @@ func Load() Config {
 		RateLimitEnabled: rateLimitEnabled,
 		RedisURL:         os.Getenv("REDIS_URL"),
 		TrustedProxies:   trustedProxies,
+
+		GoogleClientID:     os.Getenv("GOOGLE_CLIENT_ID"),
+		GoogleClientSecret: os.Getenv("GOOGLE_CLIENT_SECRET"),
+		GoogleRedirectURL:  os.Getenv("GOOGLE_REDIRECT_URL"),
 	}
 }

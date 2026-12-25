@@ -14,6 +14,10 @@ Les catégories utilisées sont : `Ajouté`, `Modifié`, `Déprécié`, `Retiré
 
 ### Ajouté
 
+- Connexion avec Google : créer un compte sans mot de passe, se connecter, et lier ou délier Google depuis
+  « Mon Compte », en confirmant son mot de passe. Un compte créé avec Google peut ensuite en définir un. Désactivée tant que les
+  variables `GOOGLE_*` ne sont pas renseignées
+  ([#95](https://github.com/Doud75/Setly/issues/95)).
 - Tokens d'accès personnels : depuis « Mon Compte », chaque utilisateur peut créer et révoquer des tokens
   `setly_…` limités par des autorisations, pour utiliser l'API depuis un script ou un assistant.
   Changer de mot de passe les révoque tous
@@ -31,6 +35,8 @@ Les catégories utilisées sont : `Ajouté`, `Modifié`, `Déprécié`, `Retiré
 
 ### Corrigé
 
+- La connexion, l'inscription et la modification d'une chanson refusent de renvoyer vers un autre site
+  après un lien piégé (`redirectTo=//autre-site`) ([#95](https://github.com/Doud75/Setly/issues/95)).
 - Utiliser Setly sur un appareil ne déconnecte plus les autres : chaque renouvellement de session remplace
   le token utilisé au lieu d'en ajouter un, jusqu'à 10 appareils peuvent rester connectés, et une session
   dure 180 jours après la dernière utilisation ([#129](https://github.com/Doud75/Setly/issues/129)).

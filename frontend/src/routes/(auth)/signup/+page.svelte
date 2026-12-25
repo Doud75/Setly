@@ -3,6 +3,9 @@
     import Input from '$lib/components/ui/Input.svelte';
     import { enhance } from '$app/forms';
     import { navigating } from '$app/stores';
+    import { page } from '$app/state';
+    import GoogleButton from '$lib/components/account/GoogleButton.svelte';
+    import { googleMessage } from '$lib/googleMessages';
 
     type ActionData = {
         error?: string;
@@ -12,7 +15,7 @@
         };
     } | null;
 
-    let { form, data }: { form: ActionData; data: { redirectTo?: string } } = $props();
+    let { form, data }: { form: ActionData; data: { redirectTo?: string; googleEnabled: boolean } } = $props();
 
     let username = $state('');
     let password = $state('');
@@ -40,6 +43,12 @@
             Choisissez un nom d'utilisateur et un mot de passe pour commencer.
         </p>
     </div>
+
+    {#if !form && googleMessage(page.url)}
+        <p role="status" class="rounded-md bg-slate-100 p-3 text-center text-sm font-medium text-slate-700 dark:bg-slate-700 dark:text-slate-200">
+            {googleMessage(page.url)}
+        </p>
+    {/if}
 
     <form method="POST" use:enhance class="space-y-6">
         {#if data.redirectTo}
@@ -98,6 +107,10 @@
             {/if}
         </Button>
     </form>
+
+    {#if data.googleEnabled}
+        <GoogleButton redirectTo={data.redirectTo} />
+    {/if}
 
     <p class="mt-8 text-center text-sm text-slate-500 dark:text-slate-400">
         Déjà un compte ? <a href="/login" class="font-semibold leading-6 text-indigo-500 hover:text-indigo-400">Se connecter</a>.

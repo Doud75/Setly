@@ -75,7 +75,7 @@ L'API sera accessible à l'adresse `http://localhost:8089`.
 
 ## Endpoints de l'API
 
-L'API expose 39 routes, toutes préfixées par `/api/`. La référence à jour, avec les payloads
+L'API expose 46 routes, toutes préfixées par `/api/`. La référence à jour, avec les payloads
 et les en-têtes attendus, est la **collection Postman** du dépôt :
 
 - [`backend/postman/setly.postman_collection.json`](postman/setly.postman_collection.json) — à importer dans Postman
@@ -86,6 +86,8 @@ En deux mots :
 | Domaine | Routes | Auth |
 | --- | --- | --- |
 | Auth | `POST /api/auth/{signup,login,refresh,logout}` | publique |
+| Google (si configuré) | `POST /api/auth/google/{start,callback,complete-signup}` | publique |
+| Moyens de connexion | `GET /api/user/identities`, et si Google est configuré `POST .../google/start`, `POST` et `DELETE .../google` | JWT seul |
 | Utilisateur | `GET /api/user/{info,bands}`, `PUT /api/user/{password,default-band}` | JWT, ou PAT `bands:read` pour les `GET` |
 | Tokens d'accès | `GET` et `POST /api/user/api-tokens`, `DELETE /api/user/api-tokens/{id}` | JWT seul |
 | Groupes | `POST /api/bands`, `GET` et `POST /api/bands/{bandId}/members`, `PUT .../role`, `DELETE .../{userId}`, `DELETE .../me` | JWT + `X-Band-ID`, ou PAT `bands:read` + `X-Band-ID` pour lister les membres |

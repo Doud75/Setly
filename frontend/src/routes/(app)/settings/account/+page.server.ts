@@ -1,20 +1,27 @@
 import { fail, redirect } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
-import type { ApiToken, CreatedApiToken } from '$lib/types';
+import type { ApiToken, CreatedApiToken, LoginMethods } from '$lib/types';
+import { isGoogleEnabled } from '$lib/server/google';
 
 const EXPIRATIONS: Record<string, number | null> = { '30': 30, '90': 90, '365': 365, never: null };
 
-// Un échec de chargement des tokens ne doit pas bloquer le reste de la page.
-export const load: PageServerLoad = async ({ fetch }) => {
+// Un échec de chargement ne doit pas bloquer le reste de la page.
+async function loadOrNull<T>(fetch: typeof globalThis.fetch, path: string): Promise<T | null> {
     try {
-        const response = await fetch('/api/user/api-tokens');
-        if (response.ok) {
-            return { apiTokens: (await response.json()) as ApiToken[] };
-        }
+        const response = await fetch(path);
+        if (response.ok) return (await response.json()) as T;
     } catch (e) {
-        console.error('Failed to load API tokens:', e);
+        console.error(`Failed to load ${path}:`, e);
     }
-    return { apiTokens: null };
+    return null;
+}
+
+export const load: PageServerLoad = async ({ fetch }) => {
+    const [apiTokens, loginMethods] = await Promise.all([
+        loadOrNull<ApiToken[]>(fetch, '/api/user/api-tokens'),
+        loadOrNull<LoginMethods>(fetch, '/api/user/identities')
+    ]);
+    return { apiTokens, loginMethods, googleEnabled: isGoogleEnabled() };
 };
 
 export const actions: Actions = {
@@ -50,6 +57,60 @@ export const actions: Actions = {
         }
 
         throw redirect(303, '/');
+    },
+
+    // Compte créé avec Google. Le backend refuse si un mot de passe existe déjà.
+    setPassword: async ({ request, fetch }) => {
+        const data = await request.formData();
+        const newPassword = data.get('new_password');
+        const confirmPassword = data.get('confirm_password');
+
+        if (!newPassword || !confirmPassword) {
+            return fail(400, { error: 'Tous les champs sont requis.' });
+        }
+        if (newPassword !== confirmPassword) {
+            return fail(400, { error: 'Les mots de passe ne correspondent pas.' });
+        }
+
+        const response = await fetch('/api/user/password', {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ new_password: newPassword })
+        });
+
+        if (!response.ok) {
+            const result = await response.json().catch(() => null);
+            if (result?.code === 'WRONG_CURRENT_PASSWORD') {
+                return fail(409, { error: 'Votre compte a déjà un mot de passe. Rechargez la page.' });
+            }
+            return fail(response.status, { error: result?.error || 'Une erreur est survenue.' });
+        }
+
+        throw redirect(303, '/');
+    },
+
+    unlinkGoogle: async ({ request, fetch }) => {
+        const data = await request.formData();
+        try {
+            const response = await fetch('/api/user/identities/google', {
+                method: 'DELETE',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ current_password: data.get('current_password') ?? '' })
+            });
+
+            // NOT_FOUND : déjà délié (autre onglet, par exemple). Le résultat voulu est atteint.
+            if (!response.ok) {
+                const result = await response.json().catch(() => null);
+                if (result?.code !== 'NOT_FOUND') {
+                    return fail(response.status, { unlinkError: result?.error || 'Impossible de délier Google.' });
+                }
+            }
+
+            return { googleUnlinked: true };
+        } catch (e) {
+            console.error('Failed to unlink Google:', e);
+            return fail(500, { unlinkError: 'Impossible de délier Google.' });
+        }
     },
 
     createToken: async ({ request, fetch }) => {

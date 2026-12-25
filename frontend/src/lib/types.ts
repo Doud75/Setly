@@ -93,3 +93,8 @@ export type ApiToken = {
 
 // Seule la réponse de création porte le token en clair.
 export type CreatedApiToken = ApiToken & { token: string };
+
+export type LoginMethods = {
+    has_password: boolean;
+    identities: { provider: string; email: string | null; created_at: string }[];
+};

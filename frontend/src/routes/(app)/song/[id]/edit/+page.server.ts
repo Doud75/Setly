@@ -1,13 +1,13 @@
 import { fail, redirect } from '@sveltejs/kit';
 import type { Actions } from './$types';
 import {extractSongData} from "$lib/server/songActions";
+import { safeRedirect } from '$lib/server/redirect';
 
 export const actions: Actions = {
     default: async (event) => {
         const { fetch, params, request } = event;
         const { id } = params;
         const formData = await request.formData();
-        const from = formData.get('from')?.toString() ?? '';
         const payload = await extractSongData(event, formData);
 
         const response = await fetch(`/api/song/${id}`, {
@@ -21,7 +21,6 @@ export const actions: Actions = {
             return fail(response.status, { error: result.error });
         }
 
-        const redirectTo = from && from.startsWith('/') ? from : '/song';
-        throw redirect(303, redirectTo);
+        throw redirect(303, safeRedirect(formData.get('from'), '/song'));
     }
 };
