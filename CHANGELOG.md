@@ -45,6 +45,9 @@ Les catégories utilisées sont : `Ajouté`, `Modifié`, `Déprécié`, `Retiré
 
 - Le backend passe à Go 1.26.12, qui corrige trois vulnérabilités de la bibliothèque standard
   (GO-2026-7049, GO-2026-7051, GO-2026-7052).
+- Mise à jour de `dompurify` (3.5.2) pour corriger la vulnérabilité CVE-2026-144292.
+- Le scan de sécurité des Pull Requests les bloque quand il trouve une vulnérabilité corrigible, au lieu de
+  seulement la signaler.
 
 ## [0.3.0] - 2026-11-17
 
