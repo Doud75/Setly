@@ -141,8 +141,13 @@ func lockUserSessions(ctx context.Context, tx pgx.Tx, userID int) error {
 
 // insertSession ajoute un token actif puis évince les sessions les moins récemment
 // utilisées au-delà de la limite. Les tokens remplacés ne comptent pas.
+// clock_timestamp() et non NOW() : NOW() date du début de la transaction, donc une session
+// ayant attendu le verrou paraîtrait plus ancienne que celles créées entre-temps et
+// pourrait s'évincer elle-même.
 func insertSession(ctx context.Context, tx pgx.Tx, userID int, tokenHash string, expiresAt time.Time) error {
-	insertQuery := `INSERT INTO refresh_tokens (user_id, token_hash, expires_at) VALUES ($1, $2, $3)`
+	insertQuery := `
+		INSERT INTO refresh_tokens (user_id, token_hash, expires_at, created_at, last_used_at)
+		VALUES ($1, $2, $3, clock_timestamp(), clock_timestamp())`
 	if _, err := tx.Exec(ctx, insertQuery, userID, tokenHash, expiresAt); err != nil {
 		return err
 	}

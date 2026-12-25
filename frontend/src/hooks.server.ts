@@ -21,8 +21,8 @@ type RefreshResult = {
 
 // Single-flight du refresh : le frontend tourne en un seul process Node, donc une Map
 // en mémoire suffit pour coalescer les refresh concurrents. Sans ça, les N requêtes
-// /api/* parallèles déclenchaient chacune une rotation du refresh token côté backend,
-// et les perdantes recevaient "refresh token not found" -> déconnexion.
+// /api/* parallèles déclencheraient chacune une rotation du refresh token côté backend.
+// Il les tolère pendant 60 s, mais chacune ouvrirait une session comptant dans la limite de 10.
 const refreshInFlight = new Map<string, Promise<RefreshResult | null>>();
 const refreshCache = new Map<string, { result: RefreshResult; expiresAt: number }>();
 const REFRESH_CACHE_TTL = 60_000; // ~60s : couvre la fenêtre de propagation du cookie au client

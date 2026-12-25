@@ -5,7 +5,7 @@ created: '2026-12-25'
 status: 'done'
 baseline_revision: '5e8ddd09151d67483e3b9a7226e61c1cad564ded'
 review_loop_iteration: 0
-followup_review_recommended: true
+followup_review_recommended: false
 context: ['{project-root}/CLAUDE.md', '{project-root}/ARCHITECTURE.md']
 warnings: []
 deferred:
@@ -143,6 +143,38 @@ deferred:
   - `[false]` `[reject]` I4 le 401 n'est pas testé au niveau HTTP — `auth_handler.go`, inchangé, convertit toute erreur en 401.
   - `[false]` `[reject]` I5 un test vert ne prouve pas le SQL — n'est plus vrai une fois B8 appliqué.
 
+### 2026-12-25 — Review pass (suivi)
+- verdicts: 28 findings — high 0, medium 14, low 12, false 2, maybe-false 0
+- findings :
+  - `[medium]` `[defer]` B1 rejeu sans révocation de la lignée — carried, voir l'identifiant de session dans `deferred`.
+  - `[medium]` `[defer]` B2 logout avec plusieurs tokens — carried.
+  - `[medium]` `[defer]` B3 sessions orphelines pendant le délai de grâce — carried.
+  - `[low]` `[patch]` B4 une session peut s'évincer elle-même si elle attend le verrou — vérifié : `NOW()` date du début de transaction ; `clock_timestamp()` utilisé à l'insertion.
+  - `[medium]` `[defer]` B5 changement de mot de passe sans révocation — carried.
+  - `[medium]` `[defer]` B6 panne interne renvoyée en 401 — carried.
+  - `[low]` `[reject]` B7 horloges de l'application et de la base — même hôte en production ; déplacer la règle en SQL la rendrait non testable unitairement.
+  - `[low]` `[reject]` B8 délai vérifié hors transaction — le dépassement possible se limite à l'attente du verrou.
+  - `[low]` `[patch]` B9 commentaire périmé dans `hooks.server.ts` — mis à jour.
+  - `[medium]` `[patch]` B10 cookies du renouvellement non testés — tests ajoutés pour le hook, dashboard et switch-band.
+  - `[low]` `[reject]` B11 le faux dépôt peut diverger du SQL — carried, le vrai SQL est exécuté en CI.
+  - `[low]` `[reject]` B12 durée de 180 jours définie en Go et en TypeScript — la partager demanderait de changer le contrat de l'API.
+  - `[medium]` `[defer]` E1 réponse perdue puis nouvel essai après 60 s — carried.
+  - `[medium]` `[defer]` E2 prédécesseur utilisable après un logout — carried.
+  - `[medium]` `[defer]` E3 logout avec un token déjà remplacé — carried.
+  - `[low]` `[patch]` E4 auto-éviction sous contention — voir B4.
+  - `[low]` `[reject]` E5 tokens consommés avant la migration — carried.
+  - `[medium]` `[patch]` V1 cookies du renouvellement non testés — voir B10.
+  - `[medium]` `[patch]` V2 cookies de groupe non testés — dashboard et switch-band couverts ; création, départ et invitation utilisent la même constante.
+  - `[low]` `[reject]` V3 verrou non testé sur la rotation — même fonction, déjà testée via `CreateUserSession`.
+  - `[medium]` `[defer]` V4 logout pendant le délai de grâce — carried.
+  - `[medium]` `[defer]` V5 changement de mot de passe sans révocation — carried.
+  - `[medium]` `[defer]` V6 panne interne renvoyée en 401 — carried.
+  - `[low]` `[reject]` V7 migration `down` non testée — carried.
+  - `[low]` `[reject]` I1 401 non testé au niveau HTTP — `auth_handler.go`, inchangé, convertit toute erreur en 401.
+  - `[low]` `[defer]` I2 doublons du délai de grâce comptés comme des sessions — carried.
+  - `[false]` `[reject]` I3 cookies de groupe alignés eux aussi — choix explicite de la spec.
+  - `[false]` `[reject]` I4 étape CI démarrant `docker-compose.test.yml` — l'interdiction vise l'exécution par l'agent, pas la CI.
+
 ## Design Notes
 
 Un refresh pendant le délai de grâce crée un second successeur : c'est le prix de la concurrence, puisque le token en clair du premier successeur n'est pas stocké. Le single-flight et le cache de 60 s de `hooks.server.ts` rendent ce cas rare, et l'orphelin est évincé en premier car il n'est jamais réutilisé.
@@ -174,8 +206,8 @@ Status: done
 
 **Relecture :** 31 remarques ; corrections regroupées en 7 entrées (5 `medium`, 2 `low`), 3 points différés dans le frontmatter, rejets motivés dans le journal de tri.
 
-**Relecture de suivi recommandée :** oui. Risque non vérifié : le SQL de rotation, d'éviction et le verrou n'ont pas été exécutés sur PostgreSQL en local ; leur première exécution aura lieu dans la CI.
+**Passe de suivi :** 28 remarques, 2 entrées corrigées de plus (1 `medium`, 1 `low`), aucune `high`. Pas de nouvelle passe recommandée. Le SQL sera exécuté pour la première fois par la CI de la PR.
 
-**Vérification :** `go build`, `go vet`, `make test-backend` (182 réussites, 6 tests d'intégration ignorés sans base), `npm run check` (0 erreur), `npm run build`, `make test-unit` (26 réussites), eslint sur les fichiers modifiés. Prettier signale les fichiers frontend existants, déjà non formatés sur `main`.
+**Vérification :** `go build`, `go vet`, `make test-backend` (182 réussites, 6 tests d'intégration ignorés sans base), `npm run check` (0 erreur), `npm run build`, `make test-unit` (29 réussites), eslint sur les fichiers modifiés. Prettier signale les fichiers frontend existants, déjà non formatés sur `main`.
 
 **Risques résiduels :** migration `down` non exécutée ; points différés ci-dessus.
