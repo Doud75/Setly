@@ -2,13 +2,13 @@
 title: "Tag d'énergie optionnel sur les chansons"
 type: 'feature'
 created: '2026-12-25'
-status: 'in-review'
+status: 'done'
 baseline_revision: '1efcbc4cff5806f4c0feca83f4af33a95224f1fd'
 review_loop_iteration: 0
 followup_review_recommended: false
 context: ['{project-root}/CLAUDE.md']
 warnings: []
-deferred: []
+deferred: ['Enregistrer une chanson depuis le formulaire web efface son instrumentation (défaut antérieur)']
 ---
 
 <intent-contract>
@@ -81,6 +81,9 @@ deferred: []
 
 ## Review Triage Log
 
+- Relecture du diff par l'agent principal, puis une relecture indépendante (cas limites, régressions, solidité des tests) au lieu des quatre habituelles, vu la taille du changement : aucun défaut introduit.
+- Reporté : le formulaire web n'envoie pas `instrumentation`, donc l'enregistrement l'efface. Défaut antérieur ; seules les chansons créées par l'API sont concernées.
+
 ## Design Notes
 
 - Le cache Redis de la liste peut contenir des chansons sans ce champ après le déploiement : elles se relisent avec `energy` null, et le cache expire en une heure.
@@ -92,3 +95,7 @@ deferred: []
 - `make test-backend` et `make test-unit` -- expected: tous les tests passent
 - `cd frontend && npm run check && npm run build` -- expected: 0 erreur
 - `cd frontend && npx eslint <fichiers modifiés>` -- expected: aucune erreur nouvelle
+
+## Auto Run Result
+
+Statut : `done`. Tests Go, 77 tests Vitest, svelte-check et build passent en local. Le SQL et le scénario Playwright sont exécutés par la CI de la PR. Non vérifié : migration `down`, affichage à l'œil.
