@@ -31,7 +31,6 @@ jobs:
 
       - name: Run govulncheck (Go dependencies)
         working-directory: ./backend
-        continue-on-error: true
         run: govulncheck ./...
 
       - name: Run Trivy filesystem scan
@@ -40,7 +39,7 @@ jobs:
           scan-type: fs
           scan-ref: .
           severity: CRITICAL,HIGH
-          exit-code: '0'
+          exit-code: '1'
           ignore-unfixed: true
 
   lint-and-build:
