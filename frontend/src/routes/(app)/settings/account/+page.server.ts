@@ -1,8 +1,24 @@
 import { fail, redirect } from '@sveltejs/kit';
-import type { Actions } from './$types';
+import type { Actions, PageServerLoad } from './$types';
+import type { ApiToken, CreatedApiToken } from '$lib/types';
+
+const EXPIRATIONS: Record<string, number | null> = { '30': 30, '90': 90, '365': 365, never: null };
+
+// Un échec de chargement des tokens ne doit pas bloquer le reste de la page.
+export const load: PageServerLoad = async ({ fetch }) => {
+    try {
+        const response = await fetch('/api/user/api-tokens');
+        if (response.ok) {
+            return { apiTokens: (await response.json()) as ApiToken[] };
+        }
+    } catch (e) {
+        console.error('Failed to load API tokens:', e);
+    }
+    return { apiTokens: null };
+};
 
 export const actions: Actions = {
-    default: async ({ request, fetch }) => {
+    changePassword: async ({ request, fetch }) => {
         const data = await request.formData();
         const currentPassword = data.get('current_password');
         const newPassword = data.get('new_password');
@@ -34,5 +50,64 @@ export const actions: Actions = {
         }
 
         throw redirect(303, '/');
+    },
+
+    createToken: async ({ request, fetch }) => {
+        const data = await request.formData();
+        const name = String(data.get('token_name') ?? '').trim();
+        const scopes = data.getAll('scopes').map(String);
+        const expiration = String(data.get('expiration') ?? '');
+
+        if (!name) {
+            return fail(400, { tokenError: 'Le nom du token est requis.' });
+        }
+        if (scopes.length === 0) {
+            return fail(400, { tokenError: 'Sélectionnez au moins une autorisation.' });
+        }
+        if (!Object.hasOwn(EXPIRATIONS, expiration)) {
+            return fail(400, { tokenError: 'Durée de validité invalide.' });
+        }
+
+        try {
+            const response = await fetch('/api/user/api-tokens', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ name, scopes, expires_in_days: EXPIRATIONS[expiration] })
+            });
+
+            if (!response.ok) {
+                const result = await response.json().catch(() => null);
+                return fail(response.status, { tokenError: result?.error || 'Impossible de créer le token.' });
+            }
+
+            return { createdToken: (await response.json()) as CreatedApiToken };
+        } catch (e) {
+            console.error('Failed to create API token:', e);
+            return fail(500, { tokenError: 'Impossible de créer le token.' });
+        }
+    },
+
+    revokeToken: async ({ request, fetch }) => {
+        const data = await request.formData();
+        const id = Number(data.get('token_id'));
+
+        if (!Number.isInteger(id) || id <= 0) {
+            return fail(400, { revokeError: 'Token invalide.' });
+        }
+
+        try {
+            const response = await fetch(`/api/user/api-tokens/${id}`, { method: 'DELETE' });
+
+            // 404 : déjà révoqué (autre onglet, par exemple). Le résultat voulu est atteint.
+            if (!response.ok && response.status !== 404) {
+                const result = await response.json().catch(() => null);
+                return fail(response.status, { revokeError: result?.error || 'Impossible de révoquer le token.' });
+            }
+
+            return { revokedTokenId: id };
+        } catch (e) {
+            console.error('Failed to revoke API token:', e);
+            return fail(500, { revokeError: 'Impossible de révoquer le token.' });
+        }
     }
 };

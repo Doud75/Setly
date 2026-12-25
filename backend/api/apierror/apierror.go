@@ -91,6 +91,12 @@ func Forbidden(msg string) *AppError {
 	return NewUserError(ErrForbidden, msg, http.StatusForbidden)
 }
 
+// InsufficientScope signale un token d'accès personnel valide, mais qui n'a pas
+// le droit d'appeler la route. Distinct de Forbidden (appartenance, rôle).
+func InsufficientScope(msg string) *AppError {
+	return NewUserError(ErrInsufficientScope, msg, http.StatusForbidden)
+}
+
 
 const (
 	ErrInvalidRequest      = "INVALID_REQUEST"
@@ -104,4 +110,6 @@ const (
 	ErrInternal            = "INTERNAL_ERROR"
 	ErrUnauthorized        = "UNAUTHORIZED"
 	ErrForbidden           = "FORBIDDEN"
+	ErrInsufficientScope   = "INSUFFICIENT_SCOPE"
+	ErrRateLimited         = "RATE_LIMITED"
 )

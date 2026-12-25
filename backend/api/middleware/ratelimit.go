@@ -1,12 +1,14 @@
 package middleware
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"log"
 	"math"
 	"net"
 	"net/http"
+	"setlist/api/apierror"
 	"strings"
 	"time"
 
@@ -120,7 +122,48 @@ func writeTooMany(w http.ResponseWriter, retryAfterSeconds int, msg string) {
 	w.Header().Set("Retry-After", fmt.Sprintf("%d", retryAfterSeconds))
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusTooManyRequests)
-	json.NewEncoder(w).Encode(map[string]string{"error": msg})
+	json.NewEncoder(w).Encode(map[string]string{"error": msg, "code": apierror.ErrRateLimited})
+}
+
+func writeRateExceeded(w http.ResponseWriter, retryAfterSeconds int) {
+	writeTooMany(w, retryAfterSeconds, "Rate limit exceeded. Please wait a moment.")
+}
+
+// rateExceeded compte une requête sur la clé et indique si elle dépasse la
+// fenêtre de débit, avec le nombre de secondes à attendre. Une erreur Redis
+// laisse passer la requête (fail-open).
+func (rl *RateLimiter) rateExceeded(ctx context.Context, key string) (retryAfterSeconds int, exceeded bool) {
+	count, err := rl.client.Incr(ctx, key).Result()
+	if err != nil {
+		return 0, false
+	}
+	if count == 1 {
+		rl.client.Expire(ctx, key, rateWindow)
+	}
+	if count <= rateMaxInWindow {
+		return 0, false
+	}
+
+	ttl, err := rl.client.PTTL(ctx, key).Result()
+	if err == nil && ttl > 0 {
+		return int(math.Ceil(ttl.Seconds())), true
+	}
+	// Si l'Expire initial a échoué (requête annulée entre les deux commandes), la
+	// clé n'expirerait jamais et bloquerait l'appelant définitivement.
+	if err == nil && ttl < 0 {
+		rl.client.Expire(ctx, key, rateWindow)
+	}
+	return int(rateWindow.Seconds()), true
+}
+
+// apiTokenRateExceeded applique la fenêtre de débit à un token d'accès personnel.
+// La clé est l'identifiant du token : ni les autres tokens, ni les sessions, ni
+// les autres clients de la même IP ne sont touchés.
+func (rl *RateLimiter) apiTokenRateExceeded(ctx context.Context, tokenID int) (retryAfterSeconds int, exceeded bool) {
+	if !rl.enabled || rl.client == nil {
+		return 0, false
+	}
+	return rl.rateExceeded(ctx, fmt.Sprintf("ratelimit:pat:%d", tokenID))
 }
 
 // LimitMiddleware applique la limitation de débit et la protection brute-force.
@@ -145,14 +188,9 @@ func (rl *RateLimiter) LimitMiddleware(next http.Handler) http.Handler {
 		}
 
 		// 2. Fenêtre de débit (fail-open en cas d'erreur Redis).
-		if count, err := rl.client.Incr(ctx, rateKey).Result(); err == nil {
-			if count == 1 {
-				rl.client.Expire(ctx, rateKey, rateWindow)
-			}
-			if count > rateMaxInWindow {
-				writeTooMany(w, int(rateWindow.Seconds()), "Rate limit exceeded. Please wait a moment.")
-				return
-			}
+		if retryAfter, exceeded := rl.rateExceeded(ctx, rateKey); exceeded {
+			writeRateExceeded(w, retryAfter)
+			return
 		}
 
 		// 3. Exécution du handler + suivi des échecs.

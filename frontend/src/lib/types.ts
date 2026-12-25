@@ -76,3 +76,16 @@ export type ApiError = {
     error: string;
     code?: string;
 };
+
+export type ApiToken = {
+    id: number;
+    name: string;
+    prefix: string;
+    scopes: string[];
+    expires_at: string | null;
+    last_used_at: string | null;
+    created_at: string;
+};
+
+// Seule la réponse de création porte le token en clair.
+export type CreatedApiToken = ApiToken & { token: string };

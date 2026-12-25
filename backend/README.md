@@ -75,7 +75,7 @@ L'API sera accessible à l'adresse `http://localhost:8089`.
 
 ## Endpoints de l'API
 
-L'API expose 36 routes, toutes préfixées par `/api/`. La référence à jour, avec les payloads
+L'API expose 39 routes, toutes préfixées par `/api/`. La référence à jour, avec les payloads
 et les en-têtes attendus, est la **collection Postman** du dépôt :
 
 - [`backend/postman/setly.postman_collection.json`](postman/setly.postman_collection.json) — à importer dans Postman
@@ -86,17 +86,22 @@ En deux mots :
 | Domaine | Routes | Auth |
 | --- | --- | --- |
 | Auth | `POST /api/auth/{signup,login,refresh,logout}` | publique |
-| Utilisateur | `GET /api/user/{info,bands}`, `PUT /api/user/{password,default-band}` | JWT seul |
-| Groupes | `POST /api/bands`, `GET` et `POST /api/bands/{bandId}/members`, `PUT .../role`, `DELETE .../{userId}`, `DELETE .../me` | JWT + `X-Band-ID` |
+| Utilisateur | `GET /api/user/{info,bands}`, `PUT /api/user/{password,default-band}` | JWT, ou PAT `bands:read` pour les `GET` |
+| Tokens d'accès | `GET` et `POST /api/user/api-tokens`, `DELETE /api/user/api-tokens/{id}` | JWT seul |
+| Groupes | `POST /api/bands`, `GET` et `POST /api/bands/{bandId}/members`, `PUT .../role`, `DELETE .../{userId}`, `DELETE .../me` | JWT + `X-Band-ID`, ou PAT `bands:read` + `X-Band-ID` pour lister les membres |
 | Invitations | `POST /api/bands/{bandId}/invitations`, `GET /api/invitations/{token}`, `POST .../accept` | mixte |
-| Chansons | `GET` et `POST /api/song`, `GET`, `PUT`, `DELETE /api/song/{id}` | JWT + `X-Band-ID` |
-| Setlists | `GET` et `POST /api/setlist`, `GET`, `PUT`, `DELETE /api/setlist/{id}`, `POST .../duplicate`, `POST .../items`, `PUT .../items/order`, `PUT`, `DELETE /api/setlist/item/{itemId}` | JWT + `X-Band-ID` |
-| Interludes | `GET` et `POST /api/interlude`, `PUT /api/interlude/{id}` | JWT + `X-Band-ID` |
+| Chansons | `GET` et `POST /api/song`, `GET`, `PUT`, `DELETE /api/song/{id}` | JWT ou PAT `songs:*` + `X-Band-ID` |
+| Setlists | `GET` et `POST /api/setlist`, `GET`, `PUT`, `DELETE /api/setlist/{id}`, `POST .../duplicate`, `POST .../items`, `PUT .../items/order`, `PUT`, `DELETE /api/setlist/item/{itemId}` | JWT ou PAT `setlists:*` + `X-Band-ID` |
+| Interludes | `GET` et `POST /api/interlude`, `PUT /api/interlude/{id}` | JWT ou PAT `interludes:*` + `X-Band-ID` |
 | Système | `GET /api/health` | publique |
 
-Deux règles transverses :
+Trois règles transverses :
 
-- Les routes du groupe actif exigent l'en-tête **`X-Band-ID`** en plus du `Authorization: Bearer <jwt>` ;
+- L'en-tête `Authorization` porte soit un JWT de session, soit un token d'accès personnel (PAT) :
+  `Bearer setly_…`. Un PAT est limité par ses scopes (`songs:read`, `songs:write`…, l'écriture impliquant la
+  lecture du même domaine) ; sans le scope requis, ou sur une route « JWT seul », l'API répond `403` avec le
+  code `INSUFFICIENT_SCOPE`.
+- Les routes du groupe actif exigent l'en-tête **`X-Band-ID`** en plus du `Authorization` ;
   sans lui l'API répond `400 En-tête X-Band-ID manquant.`
 - Les suppressions et la gestion des membres passent par `middleware.AdminOnly` : `403` pour un simple membre.
 
