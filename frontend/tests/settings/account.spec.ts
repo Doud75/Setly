@@ -143,4 +143,33 @@ test.describe('Settings - Account Page (API tokens)', () => {
 
         expect((await callApi()).status()).toBe(401);
     });
+
+    test('should revoke API tokens when the password changes', async ({ page, request }) => {
+        await page.goto('/signup');
+        await page.getByLabel("Nom d'utilisateur").fill(`api_token_pw_${Date.now()}`);
+        await page.getByLabel('Mot de passe', { exact: true }).fill('StrongPass1!');
+        await page.getByRole('button', { name: 'Créer mon compte' }).click();
+        await page.waitForURL('/dashboard');
+
+        await page.goto('/settings/account');
+        await expect(page.getByText("Aucun token d'accès.")).toBeVisible();
+        await page.getByLabel('Nom du token').fill('Script E2E');
+        await page.getByLabel('Groupes et membres : lecture').check();
+        await page.getByRole('button', { name: 'Créer le token' }).click();
+
+        const clearToken = page.getByLabel('Token en clair');
+        await expect(clearToken).toHaveValue(/^setly_/);
+        const token = await clearToken.inputValue();
+        const callApi = () =>
+            request.get('/api/user/bands', { headers: { Authorization: `Bearer ${token}` } });
+        expect((await callApi()).status()).toBe(200);
+
+        await page.getByLabel('Ancien mot de passe').fill('StrongPass1!');
+        await page.getByLabel('Nouveau mot de passe', { exact: true }).fill('NewPassword123!');
+        await page.getByLabel('Confirmer le nouveau mot de passe').fill('NewPassword123!');
+        await page.getByRole('button', { name: 'Sauvegarder' }).click();
+        await page.waitForURL('/dashboard');
+
+        expect((await callApi()).status()).toBe(401);
+    });
 });

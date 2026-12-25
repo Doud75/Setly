@@ -15,7 +15,8 @@ Les catégories utilisées sont : `Ajouté`, `Modifié`, `Déprécié`, `Retiré
 ### Ajouté
 
 - Tokens d'accès personnels : depuis « Mon Compte », chaque utilisateur peut créer et révoquer des tokens
-  `setly_…` limités par des autorisations, pour utiliser l'API depuis un script ou un assistant
+  `setly_…` limités par des autorisations, pour utiliser l'API depuis un script ou un assistant.
+  Changer de mot de passe les révoque tous
   ([#135](https://github.com/Doud75/Setly/issues/135)).
 
 ## [0.3.0] - 2026-11-17

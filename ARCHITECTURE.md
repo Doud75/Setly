@@ -96,7 +96,7 @@ Deux middlewares d'authentification, selon ce dont la route a besoin. Tous deux 
 Un script ou un assistant s'authentifie avec un token d'accès personnel (PAT), créé et révoqué depuis « Mon Compte » et envoyé en `Authorization: Bearer setly_…`. Le token est lié à son propriétaire : sur les routes de groupe (`JWTAuth`), `X-Band-ID` et l'appartenance sont vérifiés à chaque requête, comme avec un JWT, et `AdminOnly` s'applique. Les routes `JWTAuthUserOnly`, comme `GET /api/user/info`, ne font pas cette vérification dans le middleware.
 
 - **Stockage** — la table `api_tokens` ne contient que le SHA-256 du token et un préfixe affichable. Le clair n'est renvoyé qu'une fois, à la création.
-- **Validité** — relue en base à chaque requête, sans cache : une révocation est immédiate. Un token inconnu, expiré ou révoqué reçoit `401`.
+- **Validité** — relue en base à chaque requête, sans cache : une révocation est immédiate. Changer de mot de passe révoque tous les tokens du compte. Un token inconnu, expiré ou révoqué reçoit `401`.
 - **Scopes** — `songs:read`, `songs:write`, `setlists:read`, `setlists:write`, `interludes:read`, `interludes:write`, `bands:read`. L'écriture implique la lecture du même domaine. `setlists:read` donne aussi accès aux morceaux et interludes contenus dans les setlists (titre, tonalité, liens, script), même sans `songs:read` ni `interludes:read`. Un token valide sans le bon scope reçoit `403` avec le code `INSUFFICIENT_SCOPE`.
 - **Débit** — 5 requêtes par tranche de 12 secondes et par token (`429` au-delà, code `RATE_LIMITED`), sans effet sur les autres tokens ni sur les sessions.
 

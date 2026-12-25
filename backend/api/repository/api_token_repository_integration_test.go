@@ -121,3 +121,42 @@ func TestAPITokenRepository(t *testing.T) {
 		t.Errorf("le token survit à son compte: %v", err)
 	}
 }
+
+func TestUpdatePasswordRevokesAPITokens(t *testing.T) {
+	pool := newTestPool(t)
+	ctx := context.Background()
+	tokenRepo := repository.PgAPITokenRepository{DB: pool}
+	userRepo := repository.PgUserRepository{DB: pool}
+	owner, other := seedUser(t, pool), seedUser(t, pool)
+
+	create := func(userID int) model.APIToken {
+		t.Helper()
+		token := model.APIToken{
+			UserID:    userID,
+			Name:      "script",
+			TokenHash: fmt.Sprintf("password-%d-%d", userID, time.Now().UnixNano()),
+			Prefix:    "setly_abcdef",
+			Scopes:    []string{"songs:read"},
+		}
+		if err := tokenRepo.Create(ctx, &token); err != nil {
+			t.Fatalf("création du token: %v", err)
+		}
+		return token
+	}
+	ownerToken, otherToken := create(owner), create(other)
+
+	if err := userRepo.UpdatePassword(ctx, owner, "nouveau"); err != nil {
+		t.Fatalf("changement de mot de passe: %v", err)
+	}
+
+	user, err := userRepo.FindUserByID(ctx, owner)
+	if err != nil || user.PasswordHash != "nouveau" {
+		t.Errorf("mot de passe non modifié: %v", err)
+	}
+	if found, err := tokenRepo.FindByHash(ctx, ownerToken.TokenHash); err != nil || found.RevokedAt == nil {
+		t.Errorf("le token du compte n'est pas révoqué: %v", err)
+	}
+	if found, err := tokenRepo.FindByHash(ctx, otherToken.TokenHash); err != nil || found.RevokedAt != nil {
+		t.Errorf("le token d'un autre compte est touché: %v", err)
+	}
+}

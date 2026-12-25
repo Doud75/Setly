@@ -9,7 +9,6 @@ followup_review_recommended: true
 context: ['{project-root}/CLAUDE.md', '{project-root}/ARCHITECTURE.md']
 warnings: []
 deferred:
-  - "Changer de mot de passe ne révoque pas les tokens d'accès"
   - "Pas de nombre maximal de tokens par compte"
   - "Débit par token sans doute serré pour une IA"
   - "Tokens révoqués ou expirés jamais purgés"
@@ -96,6 +95,8 @@ deferred:
 - Given un token révoqué dans l'interface, when il est présenté à l'API, then la réponse est 401 dès la requête suivante.
 
 ## Spec Change Log
+
+- 2026-12-25, demande de l'utilisateur après la PR : changer de mot de passe révoque tous les tokens du compte, dans la même transaction (`PgUserRepository.UpdatePassword`). Remplace le report noté dans le journal de tri.
 
 ## Review Triage Log
 
