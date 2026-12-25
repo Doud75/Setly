@@ -94,3 +94,82 @@ test.describe('Settings - Account Page (Orphan User)', () => {
         await page.waitForURL('/dashboard');
     });
 });
+
+test.describe('Settings - Account Page (API tokens)', () => {
+    test('should create a token, show it once, then revoke it', async ({ page, request }) => {
+        await page.goto('/signup');
+        await page.getByLabel("Nom d'utilisateur").fill(`api_token_${Date.now()}`);
+        await page.getByLabel('Mot de passe', { exact: true }).fill('StrongPass1!');
+        await page.getByRole('button', { name: 'Créer mon compte' }).click();
+        await page.waitForURL('/dashboard');
+
+        await page.goto('/settings/account');
+        await expect(page.getByRole('heading', { name: 'Accès API' })).toBeVisible();
+        await expect(page.getByText("Aucun token d'accès.")).toBeVisible();
+
+        await page.getByLabel('Nom du token').fill('Script E2E');
+        await page.getByLabel('Groupes et membres : lecture').check();
+        await expect(page.getByLabel('Durée de validité')).toHaveValue('90');
+        await page.getByRole('button', { name: 'Créer le token' }).click();
+
+        const clearToken = page.getByLabel('Token en clair');
+        await expect(clearToken).toHaveValue(/^setly_[A-Za-z0-9_-]{43}$/);
+        const token = await clearToken.inputValue();
+
+        // `request` n'a aucun cookie de session : seul le token authentifie l'appel.
+        const callApi = () =>
+            request.get('/api/user/bands', { headers: { Authorization: `Bearer ${token}` } });
+        expect((await callApi()).status()).toBe(200);
+
+        const list = page.getByRole('list', { name: "Tokens d'accès" });
+        await expect(list.getByText(/Expire le \d{2}\/\d{2}\/\d{4}/)).toBeVisible();
+
+        await page.getByLabel('Ancien mot de passe').fill('wrongpassword');
+        await page.getByLabel('Nouveau mot de passe', { exact: true }).fill('NewPassword123!');
+        await page.getByLabel('Confirmer le nouveau mot de passe').fill('NewPassword123!');
+        await page.getByRole('button', { name: 'Sauvegarder' }).click();
+        await expect(page.getByText('Votre ancien mot de passe est incorrect.')).toBeVisible();
+        await expect(clearToken).toHaveValue(token);
+
+        await page.reload();
+        await expect(list.getByText('Script E2E')).toBeVisible();
+        await expect(list.getByText(token.slice(0, 12))).toBeVisible();
+        await expect(clearToken).toHaveCount(0);
+        expect(await page.content()).not.toContain(token);
+
+        await page.getByRole('button', { name: 'Révoquer Script E2E' }).click();
+        await page.getByRole('button', { name: 'Confirmer la révocation' }).click();
+        await expect(page.getByText("Aucun token d'accès.")).toBeVisible();
+
+        expect((await callApi()).status()).toBe(401);
+    });
+
+    test('should revoke API tokens when the password changes', async ({ page, request }) => {
+        await page.goto('/signup');
+        await page.getByLabel("Nom d'utilisateur").fill(`api_token_pw_${Date.now()}`);
+        await page.getByLabel('Mot de passe', { exact: true }).fill('StrongPass1!');
+        await page.getByRole('button', { name: 'Créer mon compte' }).click();
+        await page.waitForURL('/dashboard');
+
+        await page.goto('/settings/account');
+        await expect(page.getByText("Aucun token d'accès.")).toBeVisible();
+        await page.getByLabel('Nom du token').fill('Script E2E');
+        await page.getByLabel('Groupes et membres : lecture').check();
+        await page.getByRole('button', { name: 'Créer le token' }).click();
+
+        const clearToken = page.getByLabel('Token en clair');
+        await expect(clearToken).toHaveValue(/^setly_/);
+        const token = await clearToken.inputValue();
+        const callApi = () =>
+            request.get('/api/user/bands', { headers: { Authorization: `Bearer ${token}` } });
+        expect((await callApi()).status()).toBe(200);
+
+        await page.getByLabel('Ancien mot de passe').fill('StrongPass1!');
+        await page.getByLabel('Nouveau mot de passe', { exact: true }).fill('NewPassword123!');
+        await page.getByLabel('Confirmer le nouveau mot de passe').fill('NewPassword123!');
+        await page.getByRole('button', { name: 'Sauvegarder' }).click();
+        await page.waitForURL('/dashboard');
+
+        expect((await callApi()).status()).toBe(401);
+    });
+});

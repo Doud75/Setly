@@ -339,6 +339,94 @@
             }
           },
           "response": []
+        },
+        {
+          "name": "Créer un token d'accès",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 201) {",
+                  "    pm.collectionVariables.set('apiTokenId', pm.response.json().id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/user/api-tokens",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "user",
+                "api-tokens"
+              ]
+            },
+            "description": "Le token en clair (`token`) n'est présent que dans cette réponse. `expires_in_days` : de 1 à 365, ou `null` pour ne jamais expirer.\n\nRéservée aux sessions JWT, comme toute la gestion des tokens.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Mon script\",\n  \"scopes\": [\n    \"songs:read\",\n    \"setlists:read\"\n  ],\n  \"expires_in_days\": 90\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Lister les tokens d'accès",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/user/api-tokens",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "user",
+                "api-tokens"
+              ]
+            },
+            "description": "Tokens non révoqués du compte, expirés compris, sans secret."
+          },
+          "response": []
+        },
+        {
+          "name": "Révoquer un token d'accès",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/user/api-tokens/{{apiTokenId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "user",
+                "api-tokens",
+                "{{apiTokenId}}"
+              ]
+            },
+            "description": "Effet immédiat : `204`, puis `401` pour tout appel avec ce token."
+          },
+          "response": []
         }
       ]
     },
@@ -1491,6 +1579,11 @@
     },
     {
       "key": "inviteToken",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "apiTokenId",
       "value": "",
       "type": "string"
     }

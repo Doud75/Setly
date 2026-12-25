@@ -196,16 +196,28 @@ func (r *PgUserRepository) FindUserByID(ctx context.Context, id int) (model.User
 	return user, nil
 }
 
+// UpdatePassword révoque aussi les tokens d'accès personnels du compte, dans la
+// même transaction : un token créé par un intrus ne survit pas au changement.
 func (r *PgUserRepository) UpdatePassword(ctx context.Context, userID int, newHash string) error {
-	query := `UPDATE users SET password_hash = $1 WHERE id = $2`
-	cmdTag, err := r.DB.Exec(ctx, query, newHash, userID)
+	tx, err := r.DB.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+
+	cmdTag, err := tx.Exec(ctx, `UPDATE users SET password_hash = $1 WHERE id = $2`, newHash, userID)
 	if err != nil {
 		return err
 	}
 	if cmdTag.RowsAffected() == 0 {
 		return errors.New("user not found or no update was needed")
 	}
-	return nil
+
+	if _, err := tx.Exec(ctx, `UPDATE api_tokens SET revoked_at = NOW() WHERE user_id = $1 AND revoked_at IS NULL`, userID); err != nil {
+		return err
+	}
+
+	return tx.Commit(ctx)
 }
 
 func (r *PgUserRepository) FindBandsByUserID(ctx context.Context, userID int) ([]model.Band, error) {

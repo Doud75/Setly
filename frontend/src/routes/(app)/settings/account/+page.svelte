@@ -2,9 +2,10 @@
     import Input from '$lib/components/ui/Input.svelte';
     import Button from '$lib/components/ui/Button.svelte';
     import { enhance } from '$app/forms';
-    import type { ActionData } from './$types';
+    import ApiTokensSection from '$lib/components/account/ApiTokensSection.svelte';
+    import type { ActionData, PageData } from './$types';
 
-    let { form }: { form: ActionData } = $props();
+    let { data, form }: { data: PageData; form: ActionData } = $props();
 
     let isSubmitting = $state(false);
 </script>
@@ -21,8 +22,12 @@
 
     <div class="rounded-xl mx-auto max-w-3xl bg-white p-6 shadow-lg dark:bg-slate-800">
         <h2 class="text-xl font-semibold text-slate-800 dark:text-slate-100">Changer de mot de passe</h2>
+        <p class="mt-1 text-sm text-slate-500 dark:text-slate-400">
+            Vos tokens d'accès API seront révoqués : il faudra en créer de nouveaux.
+        </p>
         <form
                 method="POST"
+                action="?/changePassword"
                 class="mt-6 space-y-6"
                 use:enhance={() => {
                 isSubmitting = true;
@@ -70,4 +75,12 @@
             </div>
         </form>
     </div>
+
+    <ApiTokensSection
+            tokens={data.apiTokens}
+            createdToken={form?.createdToken}
+            tokenError={form?.tokenError}
+            revokeError={form?.revokeError}
+            revokedTokenId={form?.revokedTokenId}
+    />
 </div>

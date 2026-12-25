@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"setlist/api/handler"
 	"setlist/api/middleware"
+	"setlist/api/model"
 	"setlist/api/repository"
 	"setlist/api/service"
 	"setlist/cache"
@@ -57,62 +58,33 @@ func main() {
 	invitationService := service.InvitationService{InvitationRepo: invitationRepo, UserRepo: userRepo}
 	invitationHandler := handler.InvitationHandler{InvitationService: invitationService}
 
-	authMiddleware := middleware.JWTAuth(cfg.JWTSecret, userRepo)
-	authMiddlewareUserOnly := middleware.JWTAuthUserOnly(cfg.JWTSecret)
-	adminMiddleware := middleware.AdminOnly(userRepo)
+	apiTokenRepo := &repository.PgAPITokenRepository{DB: dbPool}
+	apiTokenService := service.APITokenService{APITokenRepo: apiTokenRepo}
+	apiTokenHandler := handler.APITokenHandler{APITokenService: apiTokenService}
+
 	rateLimiter := middleware.NewRateLimiter(
 		cfg.RateLimitEnabled,
 		redisClient,
 		middleware.ParseTrustedProxies(cfg.TrustedProxies),
 	)
 
-	mux := http.NewServeMux()
+	patAuth := middleware.NewPATAuth(apiTokenService, rateLimiter)
 
-	mux.Handle("/api/auth/login", rateLimiter.LimitMiddleware(handler.Wrap(userHandler.Login)))
-	mux.Handle("/api/auth/signup", rateLimiter.LimitMiddleware(handler.Wrap(userHandler.Signup)))
-	mux.Handle("/api/auth/refresh", handler.Wrap(authHandler.RefreshToken))
-	mux.Handle("/api/auth/logout", handler.Wrap(authHandler.Logout))
-	mux.Handle("PUT /api/user/password", authMiddlewareUserOnly(handler.Wrap(userHandler.UpdatePassword)))
-	mux.Handle("GET /api/user/info", authMiddlewareUserOnly(handler.Wrap(infoHandler.GetCurrentUserInfo)))
-	mux.Handle("GET /api/user/bands", authMiddlewareUserOnly(handler.Wrap(bandHandler.GetUserBands)))
-	mux.Handle("PUT /api/user/default-band", authMiddlewareUserOnly(handler.Wrap(bandHandler.SetDefaultBand)))
+	mux := newRouter(routerDeps{
+		auth:         middleware.JWTAuth(cfg.JWTSecret, userRepo, patAuth),
+		authUserOnly: middleware.JWTAuthUserOnly(cfg.JWTSecret, patAuth),
+		admin:        middleware.AdminOnly(userRepo),
+		rateLimiter:  rateLimiter,
 
-	mux.Handle("POST /api/bands", authMiddlewareUserOnly(handler.Wrap(bandHandler.CreateBand)))
-	mux.Handle("GET /api/bands/{bandId}/members", authMiddleware(handler.Wrap(bandHandler.GetMembers)))
-	mux.Handle("POST /api/bands/{bandId}/members", authMiddleware(adminMiddleware(handler.Wrap(bandHandler.InviteMember))))
-	mux.Handle("PUT /api/bands/{bandId}/members/{userId}/role", authMiddleware(adminMiddleware(handler.Wrap(bandHandler.UpdateMemberRole))))
-	mux.Handle("DELETE /api/bands/{bandId}/members/{userId}", authMiddleware(adminMiddleware(handler.Wrap(bandHandler.RemoveMember))))
-	mux.Handle("DELETE /api/bands/{bandId}/members/me", authMiddlewareUserOnly(handler.Wrap(bandHandler.LeaveBand)))
-
-	mux.Handle("POST /api/bands/{bandId}/invitations", authMiddleware(adminMiddleware(handler.Wrap(invitationHandler.CreateInvitation))))
-	mux.Handle("GET /api/invitations/{token}", handler.Wrap(invitationHandler.GetInvitation))
-	mux.Handle("POST /api/invitations/{token}/accept", authMiddlewareUserOnly(handler.Wrap(invitationHandler.AcceptInvitation)))
-
-	mux.Handle("POST /api/setlist", authMiddleware(handler.Wrap(setlistHandler.CreateSetlist)))
-	mux.Handle("GET /api/setlist", authMiddleware(handler.Wrap(setlistHandler.GetSetlists)))
-	mux.Handle("GET /api/setlist/{id}", authMiddleware(handler.Wrap(setlistHandler.GetSetlistDetails)))
-	mux.Handle("PUT /api/setlist/{id}", authMiddleware(handler.Wrap(setlistHandler.UpdateSetlist)))
-	mux.Handle("DELETE /api/setlist/{id}", authMiddleware(adminMiddleware(handler.Wrap(setlistHandler.DeleteSetlist))))
-
-	mux.Handle("POST /api/setlist/{id}/duplicate", authMiddleware(handler.Wrap(setlistHandler.DuplicateSetlist)))
-	mux.Handle("POST /api/setlist/{id}/items", authMiddleware(handler.Wrap(setlistHandler.AddItem)))
-	mux.Handle("PUT /api/setlist/{id}/items/order", authMiddleware(handler.Wrap(setlistHandler.UpdateItemOrder)))
-	mux.Handle("PUT /api/setlist/item/{itemId}", authMiddleware(handler.Wrap(setlistHandler.UpdateItem)))
-	mux.Handle("DELETE /api/setlist/item/{itemId}", authMiddleware(adminMiddleware(handler.Wrap(setlistHandler.DeleteItem))))
-
-	mux.Handle("POST /api/song", authMiddleware(handler.Wrap(songHandler.CreateSong)))
-	mux.Handle("GET /api/song", authMiddleware(handler.Wrap(songHandler.GetSongs)))
-	mux.Handle("GET /api/song/{id}", authMiddleware(handler.Wrap(songHandler.GetSong)))
-	mux.Handle("PUT /api/song/{id}", authMiddleware(handler.Wrap(songHandler.UpdateSong)))
-	mux.Handle("DELETE /api/song/{id}", authMiddleware(adminMiddleware(handler.Wrap(songHandler.DeleteSong))))
-
-	mux.Handle("POST /api/interlude", authMiddleware(handler.Wrap(interludeHandler.CreateInterlude)))
-	mux.Handle("GET /api/interlude", authMiddleware(handler.Wrap(interludeHandler.GetInterludes)))
-	mux.Handle("PUT /api/interlude/{id}", authMiddleware(handler.Wrap(interludeHandler.UpdateInterlude)))
-
-	mux.HandleFunc("/api/health", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		w.Write([]byte(`{"status": "ok"}`))
+		userHandler:       userHandler,
+		authHandler:       authHandler,
+		bandHandler:       bandHandler,
+		infoHandler:       infoHandler,
+		invitationHandler: invitationHandler,
+		setlistHandler:    setlistHandler,
+		songHandler:       songHandler,
+		interludeHandler:  interludeHandler,
+		apiTokenHandler:   apiTokenHandler,
 	})
 
 	go func() {
@@ -139,4 +111,88 @@ func main() {
 	if err := http.ListenAndServe(address, mux); err != nil {
 		log.Fatalf("Could not start server: %s\n", err)
 	}
+}
+
+type routerDeps struct {
+	auth         middleware.Middleware
+	authUserOnly middleware.Middleware
+	admin        func(http.Handler) http.Handler
+	rateLimiter  *middleware.RateLimiter
+
+	userHandler       handler.UserHandler
+	authHandler       handler.AuthHandler
+	bandHandler       handler.BandHandler
+	infoHandler       handler.InfoHandler
+	invitationHandler handler.InvitationHandler
+	setlistHandler    handler.SetlistHandler
+	songHandler       handler.SongHandler
+	interludeHandler  handler.InterludeHandler
+	apiTokenHandler   handler.APITokenHandler
+}
+
+// newRouter enregistre toutes les routes. Chaque route protégée déclare le scope
+// exigé d'un token d'accès personnel, ou middleware.DenyPAT pour les refuser tous.
+func newRouter(d routerDeps) *http.ServeMux {
+	bandsRead := middleware.RequireScope(model.ScopeBandsRead)
+	setlistsRead := middleware.RequireScope(model.ScopeSetlistsRead)
+	setlistsWrite := middleware.RequireScope(model.ScopeSetlistsWrite)
+	songsRead := middleware.RequireScope(model.ScopeSongsRead)
+	songsWrite := middleware.RequireScope(model.ScopeSongsWrite)
+	interludesRead := middleware.RequireScope(model.ScopeInterludesRead)
+	interludesWrite := middleware.RequireScope(model.ScopeInterludesWrite)
+
+	mux := http.NewServeMux()
+
+	mux.Handle("/api/auth/login", d.rateLimiter.LimitMiddleware(handler.Wrap(d.userHandler.Login)))
+	mux.Handle("/api/auth/signup", d.rateLimiter.LimitMiddleware(handler.Wrap(d.userHandler.Signup)))
+	mux.Handle("/api/auth/refresh", handler.Wrap(d.authHandler.RefreshToken))
+	mux.Handle("/api/auth/logout", handler.Wrap(d.authHandler.Logout))
+	mux.Handle("PUT /api/user/password", d.authUserOnly(middleware.DenyPAT, handler.Wrap(d.userHandler.UpdatePassword)))
+	mux.Handle("GET /api/user/info", d.authUserOnly(bandsRead, handler.Wrap(d.infoHandler.GetCurrentUserInfo)))
+	mux.Handle("GET /api/user/bands", d.authUserOnly(bandsRead, handler.Wrap(d.bandHandler.GetUserBands)))
+	mux.Handle("PUT /api/user/default-band", d.authUserOnly(middleware.DenyPAT, handler.Wrap(d.bandHandler.SetDefaultBand)))
+
+	mux.Handle("POST /api/user/api-tokens", d.authUserOnly(middleware.DenyPAT, handler.Wrap(d.apiTokenHandler.Create)))
+	mux.Handle("GET /api/user/api-tokens", d.authUserOnly(middleware.DenyPAT, handler.Wrap(d.apiTokenHandler.List)))
+	mux.Handle("DELETE /api/user/api-tokens/{id}", d.authUserOnly(middleware.DenyPAT, handler.Wrap(d.apiTokenHandler.Revoke)))
+
+	mux.Handle("POST /api/bands", d.authUserOnly(middleware.DenyPAT, handler.Wrap(d.bandHandler.CreateBand)))
+	mux.Handle("GET /api/bands/{bandId}/members", d.auth(bandsRead, handler.Wrap(d.bandHandler.GetMembers)))
+	mux.Handle("POST /api/bands/{bandId}/members", d.auth(middleware.DenyPAT, d.admin(handler.Wrap(d.bandHandler.InviteMember))))
+	mux.Handle("PUT /api/bands/{bandId}/members/{userId}/role", d.auth(middleware.DenyPAT, d.admin(handler.Wrap(d.bandHandler.UpdateMemberRole))))
+	mux.Handle("DELETE /api/bands/{bandId}/members/{userId}", d.auth(middleware.DenyPAT, d.admin(handler.Wrap(d.bandHandler.RemoveMember))))
+	mux.Handle("DELETE /api/bands/{bandId}/members/me", d.authUserOnly(middleware.DenyPAT, handler.Wrap(d.bandHandler.LeaveBand)))
+
+	mux.Handle("POST /api/bands/{bandId}/invitations", d.auth(middleware.DenyPAT, d.admin(handler.Wrap(d.invitationHandler.CreateInvitation))))
+	mux.Handle("GET /api/invitations/{token}", handler.Wrap(d.invitationHandler.GetInvitation))
+	mux.Handle("POST /api/invitations/{token}/accept", d.authUserOnly(middleware.DenyPAT, handler.Wrap(d.invitationHandler.AcceptInvitation)))
+
+	mux.Handle("POST /api/setlist", d.auth(setlistsWrite, handler.Wrap(d.setlistHandler.CreateSetlist)))
+	mux.Handle("GET /api/setlist", d.auth(setlistsRead, handler.Wrap(d.setlistHandler.GetSetlists)))
+	mux.Handle("GET /api/setlist/{id}", d.auth(setlistsRead, handler.Wrap(d.setlistHandler.GetSetlistDetails)))
+	mux.Handle("PUT /api/setlist/{id}", d.auth(setlistsWrite, handler.Wrap(d.setlistHandler.UpdateSetlist)))
+	mux.Handle("DELETE /api/setlist/{id}", d.auth(setlistsWrite, d.admin(handler.Wrap(d.setlistHandler.DeleteSetlist))))
+
+	mux.Handle("POST /api/setlist/{id}/duplicate", d.auth(setlistsWrite, handler.Wrap(d.setlistHandler.DuplicateSetlist)))
+	mux.Handle("POST /api/setlist/{id}/items", d.auth(setlistsWrite, handler.Wrap(d.setlistHandler.AddItem)))
+	mux.Handle("PUT /api/setlist/{id}/items/order", d.auth(setlistsWrite, handler.Wrap(d.setlistHandler.UpdateItemOrder)))
+	mux.Handle("PUT /api/setlist/item/{itemId}", d.auth(setlistsWrite, handler.Wrap(d.setlistHandler.UpdateItem)))
+	mux.Handle("DELETE /api/setlist/item/{itemId}", d.auth(setlistsWrite, d.admin(handler.Wrap(d.setlistHandler.DeleteItem))))
+
+	mux.Handle("POST /api/song", d.auth(songsWrite, handler.Wrap(d.songHandler.CreateSong)))
+	mux.Handle("GET /api/song", d.auth(songsRead, handler.Wrap(d.songHandler.GetSongs)))
+	mux.Handle("GET /api/song/{id}", d.auth(songsRead, handler.Wrap(d.songHandler.GetSong)))
+	mux.Handle("PUT /api/song/{id}", d.auth(songsWrite, handler.Wrap(d.songHandler.UpdateSong)))
+	mux.Handle("DELETE /api/song/{id}", d.auth(songsWrite, d.admin(handler.Wrap(d.songHandler.DeleteSong))))
+
+	mux.Handle("POST /api/interlude", d.auth(interludesWrite, handler.Wrap(d.interludeHandler.CreateInterlude)))
+	mux.Handle("GET /api/interlude", d.auth(interludesRead, handler.Wrap(d.interludeHandler.GetInterludes)))
+	mux.Handle("PUT /api/interlude/{id}", d.auth(interludesWrite, handler.Wrap(d.interludeHandler.UpdateInterlude)))
+
+	mux.HandleFunc("/api/health", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(`{"status": "ok"}`))
+	})
+
+	return mux
 }

@@ -83,13 +83,24 @@ En pratique : si tu écris un handler, retourne une `apierror` plutôt que d'app
 
 ### Authentification et contexte de groupe
 
-Deux middlewares d'authentification, selon ce dont la route a besoin :
+Deux middlewares d'authentification, selon ce dont la route a besoin. Tous deux acceptent un JWT de session ou un [token d'accès personnel](#tokens-daccès-personnels) :
 
-- **`JWTAuthUserOnly`** — valide le JWT et identifie l'utilisateur. Suffisant pour les routes qui ne dépendent d'aucun groupe (profil, liste des groupes de l'utilisateur…).
-- **`JWTAuth`** — valide le JWT **et** exige un en-tête `X-Band-ID`. Le middleware vérifie que l'utilisateur appartient bien à ce groupe, puis attache l'appartenance et le rôle au contexte de la requête.
+- **`JWTAuthUserOnly`** — valide le token et identifie l'utilisateur. Suffisant pour les routes qui ne dépendent d'aucun groupe (profil, liste des groupes de l'utilisateur…).
+- **`JWTAuth`** — valide le token **et** exige un en-tête `X-Band-ID`. Le middleware vérifie que l'utilisateur appartient bien à ce groupe, puis attache l'appartenance et le rôle au contexte de la requête.
 - **`AdminOnly`** — s'empile par-dessus `JWTAuth` pour les actions réservées aux administrateurs du groupe.
 
 > ⚠️ **Règle de sécurité à ne pas enfreindre.** L'identifiant du groupe doit toujours être lu **depuis le contexte de la requête**, jamais depuis le corps ou les paramètres d'URL. Lire un `band_id` fourni par le client permettrait à un utilisateur d'accéder aux données d'un groupe auquel il n'appartient pas. C'est le principal vecteur de fuite dans une application multi-tenant comme celle-ci.
+
+### Tokens d'accès personnels
+
+Un script ou un assistant s'authentifie avec un token d'accès personnel (PAT), créé et révoqué depuis « Mon Compte » et envoyé en `Authorization: Bearer setly_…`. Le token est lié à son propriétaire : sur les routes de groupe (`JWTAuth`), `X-Band-ID` et l'appartenance sont vérifiés à chaque requête, comme avec un JWT, et `AdminOnly` s'applique. Les routes `JWTAuthUserOnly`, comme `GET /api/user/info`, ne font pas cette vérification dans le middleware.
+
+- **Stockage** — la table `api_tokens` ne contient que le SHA-256 du token et un préfixe affichable. Le clair n'est renvoyé qu'une fois, à la création.
+- **Validité** — relue en base à chaque requête, sans cache : une révocation est immédiate. Changer de mot de passe révoque tous les tokens du compte. Un token inconnu, expiré ou révoqué reçoit `401`.
+- **Scopes** — `songs:read`, `songs:write`, `setlists:read`, `setlists:write`, `interludes:read`, `interludes:write`, `bands:read`. L'écriture implique la lecture du même domaine. `setlists:read` donne aussi accès aux morceaux et interludes contenus dans les setlists (titre, tonalité, liens, script), même sans `songs:read` ni `interludes:read`. Un token valide sans le bon scope reçoit `403` avec le code `INSUFFICIENT_SCOPE`.
+- **Débit** — 5 requêtes par tranche de 12 secondes et par token (`429` au-delà, code `RATE_LIMITED`), sans effet sur les autres tokens ni sur les sessions.
+
+Chaque route protégée déclare dans `backend/main.go` le scope qu'elle exige (`middleware.RequireScope`) ou qu'elle refuse tous les PAT (`middleware.DenyPAT`). La valeur zéro refuse, et `main_test.go` échoue si une route n'est pas répertoriée. La gestion des tokens, le mot de passe et l'administration des groupes sont fermés aux PAT.
 
 ## Frontend — SvelteKit et Svelte 5
 

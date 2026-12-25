@@ -24,7 +24,7 @@ func serveWithAuth(t *testing.T, authHeader string) (reached bool, status int) {
 		w.WriteHeader(http.StatusOK)
 	})
 
-	handler := JWTAuthUserOnly(testJWTSecret)(next)
+	handler := JWTAuthUserOnly(testJWTSecret, PATAuth{})(DenyPAT, next)
 
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
 	if authHeader != "" {
