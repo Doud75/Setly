@@ -97,6 +97,38 @@ func InsufficientScope(msg string) *AppError {
 	return NewUserError(ErrInsufficientScope, msg, http.StatusForbidden)
 }
 
+// ServiceUnavailable signale qu'une dépendance externe ne répond pas.
+func ServiceUnavailable(msg string) *AppError {
+	return &AppError{Code: ErrServiceUnavailable, Message: msg, HTTPStatus: http.StatusServiceUnavailable}
+}
+
+func InvalidOAuthState() *AppError {
+	return NewUserError(ErrInvalidOAuthState, "Cette tentative de connexion a expiré ou a déjà été utilisée. Réessayez.", http.StatusBadRequest)
+}
+
+func GoogleAuthFailed() *AppError {
+	return NewUserError(ErrGoogleAuthFailed, "La connexion avec Google a échoué. Réessayez.", http.StatusUnauthorized)
+}
+
+func InvalidSignupToken() *AppError {
+	return NewUserError(ErrInvalidSignupToken, "Cette inscription a expiré. Reconnectez-vous avec Google.", http.StatusBadRequest)
+}
+
+func IdentityTaken() *AppError {
+	return NewUserError(ErrIdentityTaken, "Ce compte Google est déjà lié à un compte Setly.", http.StatusConflict)
+}
+
+func ProviderAlreadyLinked() *AppError {
+	return NewUserError(ErrProviderAlreadyLinked, "Un compte Google est déjà lié à votre compte.", http.StatusConflict)
+}
+
+func LastLoginMethod() *AppError {
+	return NewUserError(ErrLastLoginMethod, "Définissez un mot de passe avant de délier Google : c'est votre seul moyen de connexion.", http.StatusConflict)
+}
+
+func TooManyPasswordAttempts() *AppError {
+	return NewUserError(ErrRateLimited, "Trop de mots de passe incorrects. Réessayez dans quelques minutes.", http.StatusTooManyRequests)
+}
 
 const (
 	ErrInvalidRequest      = "INVALID_REQUEST"
@@ -112,4 +144,12 @@ const (
 	ErrForbidden           = "FORBIDDEN"
 	ErrInsufficientScope   = "INSUFFICIENT_SCOPE"
 	ErrRateLimited         = "RATE_LIMITED"
+
+	ErrServiceUnavailable    = "SERVICE_UNAVAILABLE"
+	ErrInvalidOAuthState     = "INVALID_OAUTH_STATE"
+	ErrGoogleAuthFailed      = "GOOGLE_AUTH_FAILED"
+	ErrInvalidSignupToken    = "INVALID_SIGNUP_TOKEN"
+	ErrIdentityTaken         = "IDENTITY_TAKEN"
+	ErrProviderAlreadyLinked = "PROVIDER_ALREADY_LINKED"
+	ErrLastLoginMethod       = "LAST_LOGIN_METHOD"
 )

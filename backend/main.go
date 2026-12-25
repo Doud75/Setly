@@ -10,6 +10,7 @@ import (
 	"setlist/api/model"
 	"setlist/api/repository"
 	"setlist/api/service"
+	"setlist/auth/oauth"
 	"setlist/cache"
 	"setlist/config"
 	"setlist/db"
@@ -62,6 +63,18 @@ func main() {
 	apiTokenService := service.APITokenService{APITokenRepo: apiTokenRepo}
 	apiTokenHandler := handler.APITokenHandler{APITokenService: apiTokenService}
 
+	identityService := service.IdentityService{
+		Users:      userService,
+		Identities: &repository.PgUserIdentityRepository{DB: dbPool},
+		Redis:      redisClient,
+	}
+	if cfg.GoogleEnabled() {
+		identityService.Google = oauth.NewGoogleProvider(cfg.GoogleClientID, cfg.GoogleClientSecret, cfg.GoogleRedirectURL)
+	} else {
+		log.Println("[google] GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET ou GOOGLE_REDIRECT_URL absent : connexion Google désactivée.")
+	}
+	identityHandler := handler.IdentityHandler{IdentityService: identityService}
+
 	rateLimiter := middleware.NewRateLimiter(
 		cfg.RateLimitEnabled,
 		redisClient,
@@ -85,6 +98,8 @@ func main() {
 		songHandler:       songHandler,
 		interludeHandler:  interludeHandler,
 		apiTokenHandler:   apiTokenHandler,
+		identityHandler:   identityHandler,
+		googleEnabled:     cfg.GoogleEnabled(),
 	})
 
 	go func() {
@@ -128,6 +143,8 @@ type routerDeps struct {
 	songHandler       handler.SongHandler
 	interludeHandler  handler.InterludeHandler
 	apiTokenHandler   handler.APITokenHandler
+	identityHandler   handler.IdentityHandler
+	googleEnabled     bool
 }
 
 // newRouter enregistre toutes les routes. Chaque route protégée déclare le scope
@@ -155,6 +172,17 @@ func newRouter(d routerDeps) *http.ServeMux {
 	mux.Handle("POST /api/user/api-tokens", d.authUserOnly(middleware.DenyPAT, handler.Wrap(d.apiTokenHandler.Create)))
 	mux.Handle("GET /api/user/api-tokens", d.authUserOnly(middleware.DenyPAT, handler.Wrap(d.apiTokenHandler.List)))
 	mux.Handle("DELETE /api/user/api-tokens/{id}", d.authUserOnly(middleware.DenyPAT, handler.Wrap(d.apiTokenHandler.Revoke)))
+
+	// Lisible même sans Google : l'écran du compte doit savoir s'il existe un mot de passe.
+	mux.Handle("GET /api/user/identities", d.authUserOnly(middleware.DenyPAT, handler.Wrap(d.identityHandler.List)))
+	if d.googleEnabled {
+		mux.Handle("POST /api/auth/google/start", d.rateLimiter.LimitMiddleware(handler.Wrap(d.identityHandler.StartGoogleLogin)))
+		mux.Handle("POST /api/auth/google/callback", d.rateLimiter.LimitMiddleware(handler.Wrap(d.identityHandler.GoogleCallback)))
+		mux.Handle("POST /api/auth/google/complete-signup", d.rateLimiter.LimitMiddleware(handler.Wrap(d.identityHandler.CompleteGoogleSignup)))
+		mux.Handle("POST /api/user/identities/google/start", d.authUserOnly(middleware.DenyPAT, handler.Wrap(d.identityHandler.StartGoogleLink)))
+		mux.Handle("POST /api/user/identities/google", d.authUserOnly(middleware.DenyPAT, handler.Wrap(d.identityHandler.LinkGoogle)))
+		mux.Handle("DELETE /api/user/identities/google", d.authUserOnly(middleware.DenyPAT, handler.Wrap(d.identityHandler.UnlinkGoogle)))
+	}
 
 	mux.Handle("POST /api/bands", d.authUserOnly(middleware.DenyPAT, handler.Wrap(d.bandHandler.CreateBand)))
 	mux.Handle("GET /api/bands/{bandId}/members", d.auth(bandsRead, handler.Wrap(d.bandHandler.GetMembers)))

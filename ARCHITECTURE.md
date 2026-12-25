@@ -63,7 +63,7 @@ Chaque couche ne connaît que la suivante. Les services dépendent d'**interface
 | `api/model/` | Structures des entités (`Song`, `Setlist`, `Band`, `User`, `Interlude`, `Invitation`…) |
 | `api/apierror/` | Système d'erreurs typées |
 | `api/middleware/` | Authentification, autorisation, limitation de débit |
-| `auth/` | Création et validation des JWT, hachage des mots de passe |
+| `auth/` | Création et validation des JWT, hachage des mots de passe, fournisseur Google (`oauth/`) |
 | `cache/` | Client Redis |
 | `config/` | Chargement des variables d'environnement |
 | `db/migrations/` | Migrations SQL `golang-migrate` |
@@ -102,6 +102,23 @@ Un script ou un assistant s'authentifie avec un token d'accès personnel (PAT), 
 
 Chaque route protégée déclare dans `backend/main.go` le scope qu'elle exige (`middleware.RequireScope`) ou qu'elle refuse tous les PAT (`middleware.DenyPAT`). La valeur zéro refuse, et `main_test.go` échoue si une route n'est pas répertoriée. La gestion des tokens, le mot de passe et l'administration des groupes sont fermés aux PAT.
 
+### Connexion avec Google
+
+Facultative (variables `GOOGLE_*`). Le navigateur ne parle qu'à Google et au serveur SvelteKit :
+
+1. `POST /auth/google` (SvelteKit) demande un départ au backend, qui génère `state`, `nonce` et PKCE et les garde dans Redis pendant 10 minutes. SvelteKit pose le `state` dans un cookie `httpOnly` et redirige vers Google. Ce cookie et celui de l'inscription durent 1 heure, pour savoir où renvoyer l'utilisateur quand le délai du serveur est passé.
+2. `GET /auth/google/callback` refuse un `state` différent de celui du cookie, puis transmet le code au backend. Celui-ci consomme le `state`, échange le code et vérifie l'`id_token`.
+3. Une identité connue reçoit la même session qu'un login classique. Une identité inconnue reçoit un `signup_token` à usage unique, gardé dans un cookie `httpOnly`, et choisit son nom sur `/signup/google`.
+
+Règles à préserver :
+
+- **L'identité est le `sub`, jamais l'email**, et rien n'est lié automatiquement. L'email est conservé à titre informatif, montré au seul titulaire du compte et jamais journalisé. Lier Google exige d'être connecté avec le même compte au départ et au retour ; le `state` retient le mode et le compte.
+- **Lier ou délier exige le mot de passe actuel**, si le compte en a un. Le backend compte les essais par compte (5 échecs par tranche de 15 minutes, puis `429`) et refuse si Redis ne répond pas.
+- **Le `state` et le `signup_token` doivent échouer si Redis échoue** : ils passent par `cache.Store`, `Peek` et `Take` (`Count` pour les essais de mot de passe), pas par `cache.Get` et `Set`, qui ignorent les erreurs.
+- **`users.password_hash` peut être `NULL`.** La table `user_identities` porte les identités, et le dernier moyen de connexion d'un compte ne peut pas être retiré.
+- Le proxy `/api/*` ne relaie pas ces routes au navigateur : seules les routes serveur de SvelteKit les appellent. Le contrôle porte sur le chemin final, décodé et normalisé.
+- Les routes publiques répondent `201` tant que personne n'est authentifié : un `200` effacerait le compteur d'échecs de connexion.
+
 ## Frontend — SvelteKit et Svelte 5
 
 Le frontend utilise **Svelte 5 avec les runes** (`$state`, `$derived`, `$effect`), pas la syntaxe réactive de Svelte 4. Styling avec Tailwind CSS.
@@ -113,6 +130,7 @@ src/routes/
 ├── (auth)/       Connexion, inscription — layout non authentifié
 ├── (app)/        Application authentifiée : dashboard, song, setlist, interlude, settings
 ├── (public)/     Pages accessibles sans compte
+├── auth/google/  Départ vers Google et retour
 ├── api/[...slug] Le proxy vers le backend Go
 ├── switch-band/  Changement de groupe actif
 └── offline/      Page de repli du service worker

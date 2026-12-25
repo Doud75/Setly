@@ -3,11 +3,23 @@
     import Button from '$lib/components/ui/Button.svelte';
     import { enhance } from '$app/forms';
     import ApiTokensSection from '$lib/components/account/ApiTokensSection.svelte';
+    import LoginMethodsSection from '$lib/components/account/LoginMethodsSection.svelte';
+    import { page } from '$app/state';
+    import { googleMessage } from '$lib/googleMessages';
     import type { ActionData, PageData } from './$types';
 
     let { data, form }: { data: PageData; form: ActionData } = $props();
 
     let isSubmitting = $state(false);
+
+    // Moyens de connexion inconnus : le formulaire habituel, que le backend contrôle.
+    let hasPassword = $derived(data.loginMethods?.has_password ?? true);
+
+    // `?google=` reste dans l'URL : il ne décrit plus rien après une action sur la page.
+    let googleStatus = $derived.by(() => {
+        if (form?.googleUnlinked) return 'Votre compte Google est délié.';
+        return form ? null : googleMessage(page.url);
+    });
 </script>
 
 <div class="container mx-auto px-4 sm:px-6">
@@ -21,13 +33,15 @@
     </header>
 
     <div class="rounded-xl mx-auto max-w-3xl bg-white p-6 shadow-lg dark:bg-slate-800">
-        <h2 class="text-xl font-semibold text-slate-800 dark:text-slate-100">Changer de mot de passe</h2>
+        <h2 class="text-xl font-semibold text-slate-800 dark:text-slate-100">
+            {hasPassword ? 'Changer de mot de passe' : 'Définir un mot de passe'}
+        </h2>
         <p class="mt-1 text-sm text-slate-500 dark:text-slate-400">
             Vos tokens d'accès API seront révoqués : il faudra en créer de nouveaux.
         </p>
         <form
                 method="POST"
-                action="?/changePassword"
+                action={hasPassword ? '?/changePassword' : '?/setPassword'}
                 class="mt-6 space-y-6"
                 use:enhance={() => {
                 isSubmitting = true;
@@ -38,14 +52,16 @@
             }}
         >
             <fieldset disabled={isSubmitting} class="contents">
-                <Input
-                        label="Ancien mot de passe"
-                        id="current_password"
-                        name="current_password"
-                        type="password"
-                        required
-                        togglePasswordVisibility={true}
-                />
+                {#if hasPassword}
+                    <Input
+                            label="Ancien mot de passe"
+                            id="current_password"
+                            name="current_password"
+                            type="password"
+                            required
+                            togglePasswordVisibility={true}
+                    />
+                {/if}
                 <Input
                         label="Nouveau mot de passe"
                         id="new_password"
@@ -75,6 +91,10 @@
             </div>
         </form>
     </div>
+
+    {#if data.googleEnabled}
+        <LoginMethodsSection methods={data.loginMethods} message={googleStatus} error={form?.unlinkError} />
+    {/if}
 
     <ApiTokensSection
             tokens={data.apiTokens}

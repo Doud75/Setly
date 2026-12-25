@@ -1,5 +1,8 @@
 <script lang="ts">
     import { enhance } from '$app/forms';
+    import { page } from '$app/state';
+    import GoogleButton from '$lib/components/account/GoogleButton.svelte';
+    import { googleMessage } from '$lib/googleMessages';
     import type { ActionData, PageData } from './$types';
 
     let { data, form }: { data: PageData; form: ActionData } = $props();
@@ -59,6 +62,12 @@
                     </div>
                 {/if}
 
+                {#if !form && googleMessage(page.url)}
+                    <p role="status" class="mb-4 rounded-lg bg-slate-100 p-3 text-sm text-slate-700 dark:bg-slate-700 dark:text-slate-200">
+                        {googleMessage(page.url)}
+                    </p>
+                {/if}
+
                 {#if !data.user}
                     <div class="space-y-3">
                         <p class="text-center text-sm text-slate-600 dark:text-slate-400">
@@ -76,6 +85,9 @@
                         >
                             Créer un compte
                         </a>
+                        {#if data.googleEnabled}
+                            <GoogleButton redirectTo={page.url.pathname} />
+                        {/if}
                     </div>
 
                 {:else}

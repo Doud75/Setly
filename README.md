@@ -31,7 +31,7 @@ Ce projet est un monorepo qui combine un backend en Go avec un frontend moderne 
 *   **Backend** (`/backend`):
     *   **Langage** : [Go](https://go.dev/) (API REST native sans framework)
     *   **Base de données** : PostgreSQL
-    *   **Authentification** : JWT (JSON Web Tokens)
+    *   **Authentification** : JWT (JSON Web Tokens), connexion Google facultative (OpenID Connect)
     *   **Migrations** : `golang-migrate`
 
 *   **Environnement** :
@@ -75,6 +75,25 @@ cp .env.example .env
 
 > **Important** : Le fichier `.env` contient des secrets (comme `JWT_SECRET`). Il est ignoré par Git et ne doit jamais être partagé.
 
+#### Connexion avec Google (facultatif)
+
+Sans les trois variables `GOOGLE_*`, les boutons sont masqués et tout le reste fonctionne normalement. Pour l'activer :
+
+1.  Dans la [console Google Cloud](https://console.cloud.google.com/), créez un projet, puis configurez l'écran de consentement OAuth. Les scopes utilisés sont `openid`, `profile` et `email` ; l'email n'est affiché qu'au titulaire du compte.
+2.  Créez un **ID client OAuth** de type **Application Web**.
+3.  Ajoutez l'**URI de redirection autorisé**, à l'identique : `http://localhost:4000/auth/google/callback` en local, `https://<votre-domaine>/auth/google/callback` en production.
+4.  Renseignez `.env`, puis relancez `make up` :
+
+```bash
+GOOGLE_CLIENT_ID=<id client>
+GOOGLE_CLIENT_SECRET=<code secret>
+GOOGLE_REDIRECT_URL=http://localhost:4000/auth/google/callback
+```
+
+Redis est nécessaire à cette connexion. En production, ces variables vont dans le `.env` du serveur, lu par le backend et le frontend.
+
+> Désactiver Google après coup bloque les comptes qui n'ont pas défini de mot de passe.
+
 ### 2. Lancer l'environnement de développement
 
 Grâce au `Makefile`, lancer tous les services est un jeu d'enfant.
@@ -89,6 +108,12 @@ Une fois la commande terminée :
 *   ⚙️ **L'API Backend** sera accessible sur [http://localhost:8089](http://localhost:8089)
 
 Les migrations de la base de données sont appliquées automatiquement au démarrage grâce au service `migrator`.
+
+> **Retour arrière de la migration 14.** Il est refusé tant qu'il reste des comptes sans mot de passe. Le schéma et les données ne changent pas, mais `golang-migrate` a déjà noté la version 13 comme « dirty » et bloque toute migration suivante. Pour remettre la version réelle, sans exécuter de SQL :
+>
+> ```bash
+> docker compose run --rm migrator sh -c '/go/bin/migrate -path db/migrations -database "$DATABASE_URL" force 14'
+> ```
 
 ### Commandes `Makefile` utiles
 

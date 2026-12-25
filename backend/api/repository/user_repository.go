@@ -11,7 +11,8 @@ import (
 )
 
 var (
-	ErrDuplicateUsername = errors.New("username already exists")
+	ErrDuplicateUsername  = errors.New("username already exists")
+	ErrPasswordAlreadySet = errors.New("account already has a password")
 )
 
 type UserRepository interface {
@@ -25,6 +26,7 @@ type UserRepository interface {
 	FindUserByUsername(ctx context.Context, username string) (model.User, error)
 	FindUserByID(ctx context.Context, id int) (model.User, error)
 	UpdatePassword(ctx context.Context, userID int, newHash string) error
+	SetInitialPassword(ctx context.Context, userID int, newHash string) error
 	FindBandsByUserID(ctx context.Context, userID int) ([]model.Band, error)
 	FindBandsWithRoleByUserID(ctx context.Context, userID int) ([]model.BandWithRole, error)
 	IsUserInBand(ctx context.Context, userID int, bandID int) (bool, error)
@@ -178,7 +180,7 @@ func (r *PgUserRepository) GetUserRoleInBand(ctx context.Context, userID int, ba
 
 func (r *PgUserRepository) FindUserByUsername(ctx context.Context, username string) (model.User, error) {
 	var user model.User
-	query := `SELECT id, password_hash, username FROM users WHERE username = $1`
+	query := `SELECT id, COALESCE(password_hash, ''), username FROM users WHERE username = $1`
 	err := r.DB.QueryRow(ctx, query, username).Scan(&user.ID, &user.PasswordHash, &user.Username)
 	if err != nil {
 		return model.User{}, err
@@ -188,7 +190,7 @@ func (r *PgUserRepository) FindUserByUsername(ctx context.Context, username stri
 
 func (r *PgUserRepository) FindUserByID(ctx context.Context, id int) (model.User, error) {
 	var user model.User
-	query := `SELECT id, password_hash, username FROM users WHERE id = $1`
+	query := `SELECT id, COALESCE(password_hash, ''), username FROM users WHERE id = $1`
 	err := r.DB.QueryRow(ctx, query, id).Scan(&user.ID, &user.PasswordHash, &user.Username)
 	if err != nil {
 		return model.User{}, err
@@ -196,21 +198,33 @@ func (r *PgUserRepository) FindUserByID(ctx context.Context, id int) (model.User
 	return user, nil
 }
 
-// UpdatePassword révoque aussi les tokens d'accès personnels du compte, dans la
-// même transaction : un token créé par un intrus ne survit pas au changement.
 func (r *PgUserRepository) UpdatePassword(ctx context.Context, userID int, newHash string) error {
+	return r.writePassword(ctx, `UPDATE users SET password_hash = $1 WHERE id = $2`, userID, newHash,
+		errors.New("user not found or no update was needed"))
+}
+
+// SetInitialPassword n'écrit que si le compte n'a toujours pas de mot de passe :
+// une requête concurrente ne peut pas en remplacer un sans fournir l'actuel.
+func (r *PgUserRepository) SetInitialPassword(ctx context.Context, userID int, newHash string) error {
+	return r.writePassword(ctx, `UPDATE users SET password_hash = $1 WHERE id = $2 AND password_hash IS NULL`, userID, newHash,
+		ErrPasswordAlreadySet)
+}
+
+// writePassword révoque aussi les tokens d'accès personnels du compte, dans la
+// même transaction : un token créé par un intrus ne survit pas au changement.
+func (r *PgUserRepository) writePassword(ctx context.Context, query string, userID int, newHash string, errNoRow error) error {
 	tx, err := r.DB.Begin(ctx)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback(ctx)
 
-	cmdTag, err := tx.Exec(ctx, `UPDATE users SET password_hash = $1 WHERE id = $2`, newHash, userID)
+	cmdTag, err := tx.Exec(ctx, query, newHash, userID)
 	if err != nil {
 		return err
 	}
 	if cmdTag.RowsAffected() == 0 {
-		return errors.New("user not found or no update was needed")
+		return errNoRow
 	}
 
 	if _, err := tx.Exec(ctx, `UPDATE api_tokens SET revoked_at = NOW() WHERE user_id = $1 AND revoked_at IS NULL`, userID); err != nil {

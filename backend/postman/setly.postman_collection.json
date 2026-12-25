@@ -220,6 +220,106 @@
             }
           },
           "response": []
+        },
+        {
+          "name": "Google : départ",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/google/start",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "google",
+                "start"
+              ]
+            },
+            "description": "Retourne `authorization_url` et `state` (valable 10 minutes). `404` si Google n'est pas configuré.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Google : retour",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/google/callback",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "google",
+                "callback"
+              ]
+            },
+            "description": "`200` avec une session si l'identité est connue, sinon `201` avec `signup_required`, `signup_token` et `suggested_username`. `404` si Google n'est pas configuré.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"\",\n  \"state\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Google : terminer l'inscription",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/google/complete-signup",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "google",
+                "complete-signup"
+              ]
+            },
+            "description": "Crée le compte sans mot de passe. Un nom refusé ne consomme pas le `signup_token`. `404` si Google n'est pas configuré.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"signup_token\": \"\",\n  \"username\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
         }
       ]
     },
@@ -425,6 +525,132 @@
               ]
             },
             "description": "Effet immédiat : `204`, puis `401` pour tout appel avec ce token."
+          },
+          "response": []
+        },
+        {
+          "name": "Lister les moyens de connexion",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/user/identities",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "user",
+                "identities"
+              ]
+            },
+            "description": "Retourne `has_password` et la liste des identités liées (`provider`, `email`, `created_at`)."
+          },
+          "response": []
+        },
+        {
+          "name": "Google : départ d'une liaison",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/user/identities/google/start",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "user",
+                "identities",
+                "google",
+                "start"
+              ]
+            },
+            "description": "Comme le départ d'une connexion, mais le `state` est réservé à ce compte. `404` si Google n'est pas configuré. Le mot de passe actuel est exigé si le compte en a un : `401` s'il est faux, `429` après 5 échecs en 15 minutes.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"current_password\": \"{{password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Google : lier",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/user/identities/google",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "user",
+                "identities",
+                "google"
+              ]
+            },
+            "description": "`204`. `403` si la liaison a été demandée par un autre compte, `409` si l'identité ou le compte est déjà lié. `404` si Google n'est pas configuré.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"\",\n  \"state\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Google : délier",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/user/identities/google",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "user",
+                "identities",
+                "google"
+              ]
+            },
+            "description": "`204`. `409` si c'est le dernier moyen de connexion du compte. `404` si Google n'est pas configuré. Le mot de passe actuel est exigé si le compte en a un : `401` s'il est faux, `429` après 5 échecs en 15 minutes.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"current_password\": \"{{password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
           },
           "response": []
         }

@@ -4,9 +4,37 @@ import type { RequestHandler } from './$types';
 
 const BACKEND_URL = env.BACKEND_INTERNAL_URL || 'http://backend:8089/api';
 
-const handleProxy: RequestHandler = async ({ request, params, locals, getClientAddress }) => {
-	const url = new URL(request.url);
-	const proxyUrl = `${BACKEND_URL}/${params.slug}${url.search}`;
+// Leurs réponses portent un `state`, un `signup_token` ou une session : seules nos
+// routes serveur les appellent, elles gardent ces valeurs dans des cookies `httpOnly`.
+const SERVER_ONLY = /\/(auth|user\/identities)\/google(\/|$)/;
+
+/**
+ * Construit l'URL du backend, ou retourne null si le chemin est refusé. Le contrôle
+ * porte sur le chemin que le backend verra, pas sur `slug` : `fetch` résout les `..`,
+ * et le routeur Go décode chaque segment et fusionne les `/` répétés.
+ */
+function backendUrl(slug: string, search: string, isSubRequest: boolean): URL | null {
+	try {
+		const segments = decodeURIComponent(slug).split('/');
+		if (segments.some((s) => s === '.' || s === '..' || s.includes('\\'))) return null;
+
+		const url = new URL(`${BACKEND_URL}/${slug}${search}`);
+		const path = decodeURIComponent(url.pathname).replace(/\/+/g, '/');
+		return !isSubRequest && SERVER_ONLY.test(path) ? null : url;
+	} catch {
+		return null; // encodage invalide
+	}
+}
+
+const handleProxy: RequestHandler = async ({
+	request,
+	params,
+	locals,
+	getClientAddress,
+	isSubRequest
+}) => {
+	const proxyUrl = backendUrl(params.slug, new URL(request.url).search, isSubRequest);
+	if (!proxyUrl) throw error(404, 'Not found');
 
 	const headers = new Headers(request.headers);
 

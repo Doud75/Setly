@@ -21,15 +21,22 @@ afterEach(() => {
 
 describe('load', () => {
     it('returns the tokens', async () => {
-        expect(await run(load, async () => json(200, [{ id: 1 }]))).toEqual({ apiTokens: [{ id: 1 }] });
+        expect(await run(load, async () => json(200, [{ id: 1 }]))).toMatchObject({ apiTokens: [{ id: 1 }] });
+    });
+
+    it('returns the login methods, without depending on the tokens', async () => {
+        const methods = { has_password: false, identities: [] };
+        const fetch: FakeFetch = async (url) =>
+            url === '/api/user/identities' ? json(200, methods) : json(500, { error: 'x' });
+        expect(await run(load, fetch)).toEqual({ apiTokens: null, loginMethods: methods, googleEnabled: false });
     });
 
     it('returns null when the list responds with an error', async () => {
-        expect(await run(load, async () => json(500, { error: 'x' }))).toEqual({ apiTokens: null });
+        expect(await run(load, async () => json(500, { error: 'x' }))).toMatchObject({ apiTokens: null, loginMethods: null });
     });
 
     it('returns null when the request is rejected', async () => {
-        expect(await run(load, () => Promise.reject(new Error('down')))).toEqual({ apiTokens: null });
+        expect(await run(load, () => Promise.reject(new Error('down')))).toMatchObject({ apiTokens: null, loginMethods: null });
     });
 });
 
@@ -76,5 +83,45 @@ describe('revokeToken', () => {
             status: 500,
             data: { revokeError: 'Impossible de révoquer le token.' }
         });
+    });
+});
+
+describe('setPassword', () => {
+    const fields = { new_password: 'Password123!', confirm_password: 'Password123!' };
+
+    it('sends the new password without the current one', async () => {
+        const fetch = vi.fn<FakeFetch>(async () => json(200, {}));
+        await expect(run(actions.setPassword, fetch, fields)).rejects.toMatchObject({ status: 303, location: '/' });
+        expect(JSON.parse(String(fetch.mock.calls[0][1]?.body))).toEqual({ new_password: 'Password123!' });
+    });
+
+    it('explains that a password already exists', async () => {
+        const result = await run(actions.setPassword, async () => json(401, { code: 'WRONG_CURRENT_PASSWORD' }), fields);
+        expect(result).toMatchObject({ status: 409 });
+    });
+});
+
+describe('unlinkGoogle', () => {
+    it.each([
+        [204, null],
+        [404, { code: 'NOT_FOUND' }]
+    ])('succeeds on %i', async (status, body) => {
+        const response = new Response(body && JSON.stringify(body), { status });
+        const fetch = vi.fn<FakeFetch>(async () => response);
+        expect(await run(actions.unlinkGoogle, fetch, { current_password: 'secret' })).toEqual({ googleUnlinked: true });
+        expect(JSON.parse(String(fetch.mock.calls[0][1]?.body))).toEqual({ current_password: 'secret' });
+    });
+
+    it('reports a wrong password', async () => {
+        const response = json(401, { code: 'WRONG_CURRENT_PASSWORD', error: 'Le mot de passe actuel est incorrect.' });
+        expect(await run(actions.unlinkGoogle, async () => response)).toMatchObject({
+            status: 401,
+            data: { unlinkError: 'Le mot de passe actuel est incorrect.' }
+        });
+    });
+
+    it('shows why the last login method is kept', async () => {
+        const result = await run(actions.unlinkGoogle, async () => json(409, { error: 'Définissez un mot de passe' }));
+        expect(result).toMatchObject({ status: 409, data: { unlinkError: 'Définissez un mot de passe' } });
     });
 });

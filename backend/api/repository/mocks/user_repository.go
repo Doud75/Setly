@@ -55,33 +55,19 @@ func (mr *MockUserRepositoryMockRecorder) AddUserToBand(ctx, userID, bandID, rol
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AddUserToBand", reflect.TypeOf((*MockUserRepository)(nil).AddUserToBand), ctx, userID, bandID, role)
 }
 
-// UpdateUserRoleInBand mocks base method.
-func (m *MockUserRepository) UpdateUserRoleInBand(ctx context.Context, userID, bandID int, role string) error {
+// CreateBand mocks base method.
+func (m *MockUserRepository) CreateBand(ctx context.Context, name string, ownerUserID int) (model.Band, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "UpdateUserRoleInBand", ctx, userID, bandID, role)
-	ret0, _ := ret[0].(error)
-	return ret0
-}
-
-// UpdateUserRoleInBand indicates an expected call of UpdateUserRoleInBand.
-func (mr *MockUserRepositoryMockRecorder) UpdateUserRoleInBand(ctx, userID, bandID, role any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateUserRoleInBand", reflect.TypeOf((*MockUserRepository)(nil).UpdateUserRoleInBand), ctx, userID, bandID, role)
-}
-
-// GetAdminCountInBand mocks base method.
-func (m *MockUserRepository) GetAdminCountInBand(ctx context.Context, bandID int) (int, error) {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "GetAdminCountInBand", ctx, bandID)
-	ret0, _ := ret[0].(int)
+	ret := m.ctrl.Call(m, "CreateBand", ctx, name, ownerUserID)
+	ret0, _ := ret[0].(model.Band)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
-// GetAdminCountInBand indicates an expected call of GetAdminCountInBand.
-func (mr *MockUserRepositoryMockRecorder) GetAdminCountInBand(ctx, bandID any) *gomock.Call {
+// CreateBand indicates an expected call of CreateBand.
+func (mr *MockUserRepositoryMockRecorder) CreateBand(ctx, name, ownerUserID any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetAdminCountInBand", reflect.TypeOf((*MockUserRepository)(nil).GetAdminCountInBand), ctx, bandID)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CreateBand", reflect.TypeOf((*MockUserRepository)(nil).CreateBand), ctx, name, ownerUserID)
 }
 
 // CreateBandAndUser mocks base method.
@@ -115,36 +101,6 @@ func (mr *MockUserRepositoryMockRecorder) CreateUser(ctx, username, passwordHash
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CreateUser", reflect.TypeOf((*MockUserRepository)(nil).CreateUser), ctx, username, passwordHash)
 }
 
-// CreateBand mocks base method.
-func (m *MockUserRepository) CreateBand(ctx context.Context, name string, ownerUserID int) (model.Band, error) {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "CreateBand", ctx, name, ownerUserID)
-	ret0, _ := ret[0].(model.Band)
-	ret1, _ := ret[1].(error)
-	return ret0, ret1
-}
-
-// CreateBand indicates an expected call of CreateBand.
-func (mr *MockUserRepositoryMockRecorder) CreateBand(ctx, name, ownerUserID any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CreateBand", reflect.TypeOf((*MockUserRepository)(nil).CreateBand), ctx, name, ownerUserID)
-}
-
-// FindBandsWithRoleByUserID mocks base method.
-func (m *MockUserRepository) FindBandsWithRoleByUserID(ctx context.Context, userID int) ([]model.BandWithRole, error) {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "FindBandsWithRoleByUserID", ctx, userID)
-	ret0, _ := ret[0].([]model.BandWithRole)
-	ret1, _ := ret[1].(error)
-	return ret0, ret1
-}
-
-// FindBandsWithRoleByUserID indicates an expected call of FindBandsWithRoleByUserID.
-func (mr *MockUserRepositoryMockRecorder) FindBandsWithRoleByUserID(ctx, userID any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FindBandsWithRoleByUserID", reflect.TypeOf((*MockUserRepository)(nil).FindBandsWithRoleByUserID), ctx, userID)
-}
-
 // CreateUserAndAddToBand mocks base method.
 func (m *MockUserRepository) CreateUserAndAddToBand(ctx context.Context, bandID int, username, passwordHash, role string) (model.User, error) {
 	m.ctrl.T.Helper()
@@ -175,6 +131,21 @@ func (mr *MockUserRepositoryMockRecorder) FindBandsByUserID(ctx, userID any) *go
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FindBandsByUserID", reflect.TypeOf((*MockUserRepository)(nil).FindBandsByUserID), ctx, userID)
 }
 
+// FindBandsWithRoleByUserID mocks base method.
+func (m *MockUserRepository) FindBandsWithRoleByUserID(ctx context.Context, userID int) ([]model.BandWithRole, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "FindBandsWithRoleByUserID", ctx, userID)
+	ret0, _ := ret[0].([]model.BandWithRole)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// FindBandsWithRoleByUserID indicates an expected call of FindBandsWithRoleByUserID.
+func (mr *MockUserRepositoryMockRecorder) FindBandsWithRoleByUserID(ctx, userID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FindBandsWithRoleByUserID", reflect.TypeOf((*MockUserRepository)(nil).FindBandsWithRoleByUserID), ctx, userID)
+}
+
 // FindUserByID mocks base method.
 func (m *MockUserRepository) FindUserByID(ctx context.Context, id int) (model.User, error) {
 	m.ctrl.T.Helper()
@@ -203,6 +174,21 @@ func (m *MockUserRepository) FindUserByUsername(ctx context.Context, username st
 func (mr *MockUserRepositoryMockRecorder) FindUserByUsername(ctx, username any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FindUserByUsername", reflect.TypeOf((*MockUserRepository)(nil).FindUserByUsername), ctx, username)
+}
+
+// GetAdminCountInBand mocks base method.
+func (m *MockUserRepository) GetAdminCountInBand(ctx context.Context, bandID int) (int, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetAdminCountInBand", ctx, bandID)
+	ret0, _ := ret[0].(int)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetAdminCountInBand indicates an expected call of GetAdminCountInBand.
+func (mr *MockUserRepositoryMockRecorder) GetAdminCountInBand(ctx, bandID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetAdminCountInBand", reflect.TypeOf((*MockUserRepository)(nil).GetAdminCountInBand), ctx, bandID)
 }
 
 // GetMembersByBandID mocks base method.
@@ -278,6 +264,20 @@ func (mr *MockUserRepositoryMockRecorder) SetDefaultBand(ctx, userID, bandID any
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetDefaultBand", reflect.TypeOf((*MockUserRepository)(nil).SetDefaultBand), ctx, userID, bandID)
 }
 
+// SetInitialPassword mocks base method.
+func (m *MockUserRepository) SetInitialPassword(ctx context.Context, userID int, newHash string) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "SetInitialPassword", ctx, userID, newHash)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// SetInitialPassword indicates an expected call of SetInitialPassword.
+func (mr *MockUserRepositoryMockRecorder) SetInitialPassword(ctx, userID, newHash any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetInitialPassword", reflect.TypeOf((*MockUserRepository)(nil).SetInitialPassword), ctx, userID, newHash)
+}
+
 // UpdatePassword mocks base method.
 func (m *MockUserRepository) UpdatePassword(ctx context.Context, userID int, newHash string) error {
 	m.ctrl.T.Helper()
@@ -290,4 +290,18 @@ func (m *MockUserRepository) UpdatePassword(ctx context.Context, userID int, new
 func (mr *MockUserRepositoryMockRecorder) UpdatePassword(ctx, userID, newHash any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdatePassword", reflect.TypeOf((*MockUserRepository)(nil).UpdatePassword), ctx, userID, newHash)
+}
+
+// UpdateUserRoleInBand mocks base method.
+func (m *MockUserRepository) UpdateUserRoleInBand(ctx context.Context, userID, bandID int, role string) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "UpdateUserRoleInBand", ctx, userID, bandID, role)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// UpdateUserRoleInBand indicates an expected call of UpdateUserRoleInBand.
+func (mr *MockUserRepositoryMockRecorder) UpdateUserRoleInBand(ctx, userID, bandID, role any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateUserRoleInBand", reflect.TypeOf((*MockUserRepository)(nil).UpdateUserRoleInBand), ctx, userID, bandID, role)
 }

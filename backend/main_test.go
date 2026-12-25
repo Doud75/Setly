@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -8,8 +9,14 @@ import (
 	"strings"
 	"testing"
 
+	"setlist/api/handler"
 	"setlist/api/middleware"
 	"setlist/api/model"
+	"setlist/api/service"
+	"setlist/auth/oauth"
+
+	"github.com/alicebob/miniredis/v2"
+	"github.com/redis/go-redis/v9"
 )
 
 const (
@@ -33,6 +40,11 @@ var protectedRoutes = map[string]routePolicy{
 	"POST /api/user/api-tokens":        {userOnly, false, ""},
 	"GET /api/user/api-tokens":         {userOnly, false, ""},
 	"DELETE /api/user/api-tokens/{id}": {userOnly, false, ""},
+
+	"GET /api/user/identities":               {userOnly, false, ""},
+	"POST /api/user/identities/google/start": {userOnly, false, ""},
+	"POST /api/user/identities/google":       {userOnly, false, ""},
+	"DELETE /api/user/identities/google":     {userOnly, false, ""},
 
 	"POST /api/bands":                               {userOnly, false, ""},
 	"GET /api/bands/{bandId}/members":               {band, false, model.ScopeBandsRead},
@@ -72,6 +84,10 @@ var publicRoutes = map[string]bool{
 	"/api/auth/logout":             true,
 	"/api/health":                  true,
 	"GET /api/invitations/{token}": true,
+
+	"POST /api/auth/google/start":           true,
+	"POST /api/auth/google/callback":        true,
+	"POST /api/auth/google/complete-signup": true,
 }
 
 // adminOnly marque un handler enveloppé par le middleware admin.
@@ -97,6 +113,8 @@ func TestRouter_RoutePolicy(t *testing.T) {
 		authUserOnly: record(userOnly),
 		admin:        func(next http.Handler) http.Handler { return adminOnly{next} },
 		rateLimiter:  middleware.NewRateLimiter(false, nil, nil),
+
+		googleEnabled: true,
 	})
 
 	for route, policy := range protectedRoutes {
@@ -125,5 +143,69 @@ func TestRouter_EveryRouteIsListed(t *testing.T) {
 		if _, protected := protectedRoutes[route]; !protected && !publicRoutes[route] {
 			t.Errorf("route %q absente de protectedRoutes et de publicRoutes", route)
 		}
+	}
+}
+
+func TestRouter_GoogleDisabled(t *testing.T) {
+	pass := func(_ middleware.PATAccess, next http.Handler) http.Handler { return next }
+	mux := newRouter(routerDeps{
+		auth:         pass,
+		authUserOnly: pass,
+		admin:        func(next http.Handler) http.Handler { return next },
+		rateLimiter:  middleware.NewRateLimiter(false, nil, nil),
+	})
+	for _, route := range []string{
+		"POST /api/auth/google/start",
+		"POST /api/auth/google/callback",
+		"POST /api/auth/google/complete-signup",
+		"POST /api/user/identities/google/start",
+		"POST /api/user/identities/google",
+		"DELETE /api/user/identities/google",
+	} {
+		method, path, _ := strings.Cut(route, " ")
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, httptest.NewRequest(method, path, nil))
+		if rec.Code != http.StatusNotFound {
+			t.Errorf("%s: statut %d, attendu 404", route, rec.Code)
+		}
+	}
+}
+
+type stubGoogle struct{}
+
+func (stubGoogle) AuthCodeURL(context.Context, string, string, string) (string, error) {
+	return "https://google.test/", nil
+}
+
+func (stubGoogle) Exchange(context.Context, string, string, string) (oauth.Identity, error) {
+	return oauth.Identity{}, oauth.ErrInvalidIdentity
+}
+
+func TestRouter_GooglePublicRoutesAreRateLimited(t *testing.T) {
+	for _, path := range []string{
+		"/api/auth/google/start",
+		"/api/auth/google/callback",
+		"/api/auth/google/complete-signup",
+	} {
+		t.Run(path, func(t *testing.T) {
+			client := redis.NewClient(&redis.Options{Addr: miniredis.RunT(t).Addr()})
+			defer client.Close()
+			pass := func(_ middleware.PATAccess, next http.Handler) http.Handler { return next }
+			mux := newRouter(routerDeps{
+				auth:            pass,
+				authUserOnly:    pass,
+				admin:           func(next http.Handler) http.Handler { return next },
+				rateLimiter:     middleware.NewRateLimiter(true, client, nil),
+				identityHandler: handler.IdentityHandler{IdentityService: service.IdentityService{Google: stubGoogle{}, Redis: client}},
+				googleEnabled:   true,
+			})
+			for i := 1; i <= 6; i++ {
+				rec := httptest.NewRecorder()
+				mux.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, path, strings.NewReader("{}")))
+				if limited := rec.Code == http.StatusTooManyRequests; limited != (i == 6) {
+					t.Fatalf("requête %d: statut %d", i, rec.Code)
+				}
+			}
+		})
 	}
 }

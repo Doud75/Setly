@@ -1,5 +1,6 @@
 import { fail, redirect } from '@sveltejs/kit';
-import { SESSION_COOKIE_MAX_AGE } from '$lib/server/session';
+import { safeRedirect } from '$lib/server/redirect';
+import { setSessionCookies } from '$lib/server/session';
 import type { Actions } from './$types';
 
 export const actions: Actions = {
@@ -43,30 +44,7 @@ export const actions: Actions = {
             return fail(response.status, { data: { username }, error: result.error });
         }
 
-        const cookieOptions = {
-            path: '/',
-            httpOnly: true,
-            secure: process.env.NODE_ENV === 'production',
-            maxAge: SESSION_COOKIE_MAX_AGE,
-            sameSite: 'lax' as const
-        };
-
-        cookies.set('jwt_token', result.token, cookieOptions);
-
-        if (result.refresh_token) {
-            cookies.set('refresh_token', result.refresh_token, {
-                ...cookieOptions,
-                maxAge: SESSION_COOKIE_MAX_AGE
-            });
-        }
-
-        if (result.bands && result.bands.length > 0) {
-            cookies.set('user_bands', JSON.stringify(result.bands), cookieOptions);
-            cookies.set('active_band_id', result.bands[0].id.toString(), cookieOptions);
-        }
-
-        const rawRedirectTo = url.searchParams.get('redirectTo');
-        const redirectTo = rawRedirectTo?.startsWith('/') ? rawRedirectTo : '/dashboard';
-        throw redirect(303, redirectTo);
+        setSessionCookies(cookies, result);
+        throw redirect(303, safeRedirect(url.searchParams.get('redirectTo'), '/dashboard'));
     }
 };
