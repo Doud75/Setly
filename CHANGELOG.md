@@ -41,6 +41,11 @@ Les catégories utilisées sont : `Ajouté`, `Modifié`, `Déprécié`, `Retiré
   le token utilisé au lieu d'en ajouter un, jusqu'à 10 appareils peuvent rester connectés, et une session
   dure 180 jours après la dernière utilisation ([#129](https://github.com/Doud75/Setly/issues/129)).
 
+### Sécurité
+
+- Le backend passe à Go 1.26.12, qui corrige trois vulnérabilités de la bibliothèque standard
+  (GO-2026-7049, GO-2026-7051, GO-2026-7052).
+
 ## [0.3.0] - 2026-11-17
 
 ### Ajouté
