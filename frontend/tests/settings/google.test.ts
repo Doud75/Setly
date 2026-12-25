@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { page } from '$app/state';
 import GoogleButton from '$lib/components/account/GoogleButton.svelte';
 import AccountPage from '../../src/routes/(app)/settings/account/+page.svelte';
+import LoginPage from '../../src/routes/(auth)/login/+page.svelte';
 import UsernamePage from '../../src/routes/(auth)/signup/google/+page.svelte';
 import { submissions } from '../stubs/appForms';
 
@@ -92,6 +93,12 @@ describe('page du compte', () => {
 		expect(fieldsOf('/auth/google')).toEqual({ mode: 'link', from: '/settings/account' });
 	});
 
+	it.each([true, false])('annonce les effets du mot de passe (existant : %s)', (hasPassword) => {
+		account(hasPassword, []);
+		expect(text()).toContain('Vos autres appareils seront déconnectés.');
+		expect(text()).toContain("Vos tokens d'accès API seront révoqués");
+	});
+
 	it("montre le résultat du passage par Google, jusqu'à la prochaine action", async () => {
 		account(true, [google], {}, '/settings/account?google=linked');
 		expect(text()).toContain('Votre compte Google est lié.');
@@ -113,6 +120,20 @@ describe('page du compte', () => {
 			form: null
 		});
 		expect(text()).not.toContain('Google');
+	});
+});
+
+describe('page de connexion', () => {
+	it('annonce le changement de mot de passe, jusqu\'à la prochaine action', async () => {
+		const path = '/login?password=changed';
+		render(LoginPage, { data: { googleEnabled: false }, form: null }, path);
+		const status = () => document.querySelector('[role="status"]')?.textContent ?? null;
+		expect(status()).toContain('Votre mot de passe a été modifié.');
+		await unmount(app!);
+		app = undefined;
+
+		render(LoginPage, { data: { googleEnabled: false }, form: { error: 'x' } }, path);
+		expect(status()).toBeNull();
 	});
 });
 

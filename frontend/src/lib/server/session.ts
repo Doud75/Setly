@@ -11,8 +11,21 @@ export type SessionResponse = {
 	default_band_id?: number | null;
 };
 
-/** Remplace la session du navigateur par celle que le backend vient d'ouvrir. */
-export function setSessionCookies(cookies: Cookies, session: SessionResponse) {
+export function clearSessionCookies(cookies: Cookies) {
+	for (const name of ['jwt_token', 'refresh_token', 'user_bands', 'active_band_id']) {
+		cookies.delete(name, { path: '/' });
+	}
+}
+
+/**
+ * Remplace la session du navigateur par celle que le backend vient d'ouvrir. Le groupe
+ * actif est `activeBandId` s'il fait partie de la session, sinon le groupe par défaut.
+ */
+export function setSessionCookies(
+	cookies: Cookies,
+	session: SessionResponse,
+	activeBandId?: string
+) {
 	const options = {
 		path: '/',
 		httpOnly: true,
@@ -21,17 +34,18 @@ export function setSessionCookies(cookies: Cookies, session: SessionResponse) {
 		sameSite: 'lax' as const
 	};
 
-	for (const name of ['jwt_token', 'refresh_token', 'user_bands', 'active_band_id']) {
-		cookies.delete(name, { path: '/' });
-	}
+	clearSessionCookies(cookies);
 
 	cookies.set('jwt_token', session.token, options);
 	if (session.refresh_token) {
 		cookies.set('refresh_token', session.refresh_token, options);
 	}
 	if (session.bands && session.bands.length > 0) {
-		const activeBandId = session.default_band_id ?? session.bands[0].id;
+		const activeBand =
+			session.bands.find((band) => band.id.toString() === activeBandId)?.id ??
+			session.default_band_id ??
+			session.bands[0].id;
 		cookies.set('user_bands', JSON.stringify(session.bands), options);
-		cookies.set('active_band_id', activeBandId.toString(), options);
+		cookies.set('active_band_id', activeBand.toString(), options);
 	}
 }

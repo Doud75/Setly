@@ -386,6 +386,7 @@ describe('proxy', () => {
 		'auth/google/callback',
 		'user/identities/google',
 		'user/identities/google/start',
+		'user/password',
 		'x%2F..%2Fauth/google/start',
 		'x%2F%252e%252e%2Fauth/google/start',
 		'auth%5Cgoogle%5Cstart',
@@ -399,7 +400,7 @@ describe('proxy', () => {
 		expect(backend).not.toHaveBeenCalled();
 	});
 
-	it.each(['auth/google/start', 'user/identities/google'])(
+	it.each(['auth/google/start', 'user/identities/google', 'user/password'])(
 		'relaie %s aux routes serveur',
 		async (path) => {
 			expect((await send(path, true)).status).toBe(200);

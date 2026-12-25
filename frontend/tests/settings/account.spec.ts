@@ -173,3 +173,85 @@ test.describe('Settings - Account Page (API tokens)', () => {
         expect((await callApi()).status()).toBe(401);
     });
 });
+
+test.describe('Settings - Account Page (other devices)', () => {
+    const password = 'StrongPass1!';
+    const newPassword = 'NewPassword123!';
+
+    async function signup(page: Page, username: string) {
+        await page.goto('/signup');
+        await page.getByLabel("Nom d'utilisateur").fill(username);
+        await page.getByLabel('Mot de passe', { exact: true }).fill(password);
+        await page.getByRole('button', { name: 'Créer mon compte' }).click();
+        await page.waitForURL('/dashboard');
+    }
+
+    async function createBand(page: Page, name: string) {
+        await page.goto('/dashboard');
+        await page.getByRole('button', { name: 'Créer un groupe' }).click();
+        await page.locator('#band-name').fill(name);
+        await page.getByRole('button', { name: 'Créer le groupe', exact: true }).click();
+        await page.waitForURL('/');
+        await expect(page.getByRole('heading', { name })).toBeVisible();
+    }
+
+    async function changePassword(page: Page) {
+        await page.goto('/settings/account');
+        await page.getByLabel('Ancien mot de passe').fill(password);
+        await page.getByLabel('Nouveau mot de passe', { exact: true }).fill(newPassword);
+        await page.getByLabel('Confirmer le nouveau mot de passe').fill(newPassword);
+        await page.getByRole('button', { name: 'Sauvegarder' }).click();
+    }
+
+    test('should close the other sessions and keep this one', async ({ page, browser }) => {
+        const ts = Date.now();
+        const username = `devices_${ts}`;
+        await signup(page, username);
+        await createBand(page, `Default ${ts}`);
+        await createBand(page, `Active ${ts}`); // actif, mais pas le groupe par défaut
+
+        const otherDevice = await browser.newContext();
+        const otherPage = await otherDevice.newPage();
+        await login(otherPage, username, password);
+
+        await changePassword(page);
+        await page.waitForURL('/');
+        await expect(page.getByRole('heading', { name: `Active ${ts}` })).toBeVisible();
+
+        // Sans son JWT, encore valable jusqu'à 30 minutes, chaque appareil doit renouveler sa session.
+        await otherDevice.clearCookies({ name: 'jwt_token' });
+        await otherPage.goto('/settings/account');
+        await otherPage.waitForURL('/login');
+        await otherDevice.close();
+
+        await page.context().clearCookies({ name: 'jwt_token' });
+        await page.goto('/settings/account');
+        await expect(page.getByRole('heading', { name: 'Mon Compte' })).toBeVisible();
+    });
+
+    test('should allow creating an API token right after the change', async ({ page }) => {
+        await signup(page, `token_after_${Date.now()}`);
+        await changePassword(page);
+        await page.waitForURL('/dashboard');
+
+        await page.goto('/settings/account');
+        await page.getByLabel('Nom du token').fill('Script E2E');
+        await page.getByLabel('Groupes et membres : lecture').check();
+        await page.getByRole('button', { name: 'Créer le token' }).click();
+        await expect(page.getByLabel('Token en clair')).toHaveValue(/^setly_/);
+    });
+
+    test('should ask to log in again when the device has no refresh token', async ({ page }) => {
+        const username = `no_refresh_${Date.now()}`;
+        await signup(page, username);
+        await page.context().clearCookies({ name: 'refresh_token' });
+        await changePassword(page);
+
+        await page.waitForURL('/login?password=changed');
+        await expect(page.getByText('Votre mot de passe a été modifié.')).toBeVisible();
+        await page.getByLabel("Nom d'utilisateur").fill(username);
+        await page.locator('#password').fill(newPassword);
+        await page.getByRole('button', { name: 'Se connecter' }).click();
+        await page.waitForURL('/dashboard');
+    });
+});

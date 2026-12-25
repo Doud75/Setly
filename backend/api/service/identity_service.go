@@ -153,7 +153,7 @@ func (s IdentityService) LoginWithGoogle(ctx context.Context, payload OAuthCallb
 
 	userID, err := s.Identities.FindUserID(ctx, model.ProviderGoogle, identity.Subject)
 	if err == nil {
-		session, err := s.Users.openSession(ctx, userID)
+		session, err := s.Users.openSession(ctx, userID, "")
 		return session, nil, err
 	}
 	if !errors.Is(err, repository.ErrIdentityNotFound) {
@@ -214,7 +214,7 @@ func (s IdentityService) CompleteGoogleSignup(ctx context.Context, payload Compl
 	if err != nil {
 		return nil, err
 	}
-	return s.Users.newSession(ctx, user.ID, []model.BandWithRole{})
+	return s.Users.newSession(ctx, user.ID, "", []model.BandWithRole{})
 }
 
 // LinkGoogle termine une liaison. Le compte connecté au retour doit être celui

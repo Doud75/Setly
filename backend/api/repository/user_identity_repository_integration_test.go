@@ -74,7 +74,7 @@ func TestUserIdentityRepository(t *testing.T) {
 		t.Errorf("liste vide = %+v, %v", list, err)
 	}
 
-	if err := users.SetInitialPassword(ctx, owner, "autre"); !errors.Is(err, repository.ErrPasswordAlreadySet) {
+	if _, err := users.ChangePassword(ctx, model.PasswordChange{UserID: owner, NewHash: "autre"}); !errors.Is(err, repository.ErrPasswordChanged) {
 		t.Errorf("mot de passe existant remplacé: %v", err)
 	}
 }
@@ -125,10 +125,10 @@ func TestUserIdentityRepository_AccountWithoutPassword(t *testing.T) {
 		t.Errorf("identités restantes = %+v, %v", list, err)
 	}
 
-	if err := users.SetInitialPassword(ctx, user.ID, "nouveau"); err != nil {
+	if _, err := users.ChangePassword(ctx, model.PasswordChange{UserID: user.ID, NewHash: "nouveau"}); err != nil {
 		t.Fatalf("premier mot de passe: %v", err)
 	}
-	if err := users.SetInitialPassword(ctx, user.ID, "encore"); !errors.Is(err, repository.ErrPasswordAlreadySet) {
+	if _, err := users.ChangePassword(ctx, model.PasswordChange{UserID: user.ID, NewHash: "encore"}); !errors.Is(err, repository.ErrPasswordChanged) {
 		t.Errorf("second appel: %v", err)
 	}
 }

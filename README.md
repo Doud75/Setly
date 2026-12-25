@@ -45,6 +45,8 @@ Chaque refresh remplace le `refresh_token` utilisé par un nouveau. Une session 
 
 Le backend tolère un token déjà remplacé pendant **60 secondes**, ce qui couvre les refresh concurrents, y compris si le frontend tourne un jour sur plusieurs réplicas. Passé ce délai, il répond 401.
 
+Changer de mot de passe ferme **toutes les sessions** du compte et en ouvre une nouvelle pour l'appareil qui fait la demande. Les autres perdent l'accès à l'expiration de leur JWT, en **30 minutes** au plus.
+
 > Le frontend (`frontend/src/hooks.server.ts`) garde en plus un **single-flight en mémoire process** : pour un même `refresh_token`, un seul appel `/auth/refresh` est émis et son résultat est partagé/caché (~60 s) entre toutes les requêtes concurrentes. Il reste utile pour ne pas créer de sessions en trop, car chaque refresh pendant le délai de grâce en ouvre une qui compte dans la limite de 10. Il n'est valable qu'au sein d'**un seul conteneur Node** : avec plusieurs réplicas, l'authentification continuerait de fonctionner, mais avec quelques sessions superflues.
 
 ## 🚀 Démarrage Rapide

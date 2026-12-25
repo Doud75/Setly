@@ -37,7 +37,8 @@
             {hasPassword ? 'Changer de mot de passe' : 'Définir un mot de passe'}
         </h2>
         <p class="mt-1 text-sm text-slate-500 dark:text-slate-400">
-            Vos tokens d'accès API seront révoqués : il faudra en créer de nouveaux.
+            Vos autres appareils seront déconnectés. Vos tokens d'accès API seront révoqués : il faudra en
+            créer de nouveaux.
         </p>
         <form
                 method="POST"

@@ -102,6 +102,15 @@ Un script ou un assistant s'authentifie avec un token d'accès personnel (PAT), 
 
 Chaque route protégée déclare dans `backend/main.go` le scope qu'elle exige (`middleware.RequireScope`) ou qu'elle refuse tous les PAT (`middleware.DenyPAT`). La valeur zéro refuse, et `main_test.go` échoue si une route n'est pas répertoriée. La gestion des tokens, le mot de passe et l'administration des groupes sont fermés aux PAT.
 
+### Changement de mot de passe
+
+`PUT /api/user/password` ferme toutes les sessions du compte et révoque ses tokens d'accès, y compris quand un compte créé avec Google définit son premier mot de passe. `ChangePassword` fait tout dans une seule transaction, sous le verrou utilisateur que prennent aussi les créations de session. Règles à préserver :
+
+- **Une nouvelle session contre un refresh token valide du même compte.** Sans lui, aucune session n'est ouverte : un JWT de 30 minutes ne doit pas se changer en session de 180 jours. SvelteKit lit le cookie et le transmet ; le proxy `/api/*` ne relaie pas cette route au navigateur, car sa réponse porte la session.
+- **Une connexion par mot de passe revérifie le hash sous le verrou** (`CreatePasswordSession`) : l'ancien mot de passe, vérifié juste avant le changement, n'ouvre pas de session juste après.
+- **Les JWT déjà émis restent valables jusqu'à 30 minutes**, car les valider ne lit pas la base. Seule la création d'un token d'accès compare leur date d'émission à `users.password_changed_at` (`NULL` : jamais changé) et répond `401` s'ils sont antérieurs. Le claim `iat_us` donne cette date à la microseconde, `iat` s'arrêtant à la seconde.
+- **L'ordre d'émission compte.** À la connexion et au renouvellement, le JWT est émis avant l'enregistrement de la session ; au changement de mot de passe, après.
+
 ### Connexion avec Google
 
 Facultative (variables `GOOGLE_*`). Le navigateur ne parle qu'à Google et au serveur SvelteKit :

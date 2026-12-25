@@ -1,7 +1,8 @@
-import { fail, redirect } from '@sveltejs/kit';
+import { fail, redirect, type Cookies } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
 import type { ApiToken, CreatedApiToken, LoginMethods } from '$lib/types';
 import { isGoogleEnabled } from '$lib/server/google';
+import { clearSessionCookies, setSessionCookies, type SessionResponse } from '$lib/server/session';
 
 const EXPIRATIONS: Record<string, number | null> = { '30': 30, '90': 90, '365': 365, never: null };
 
@@ -16,6 +17,20 @@ async function loadOrNull<T>(fetch: typeof globalThis.fetch, path: string): Prom
     return null;
 }
 
+/**
+ * Le backend a fermé toutes les sessions du compte. Installe celle qu'il a ouverte pour ce
+ * navigateur ; sans elle, le mot de passe a bien changé mais il faut se reconnecter.
+ */
+async function finishPasswordChange(response: Response, cookies: Cookies): Promise<never> {
+    const result: { session?: SessionResponse | null } | null = await response.json().catch(() => null);
+    if (!result?.session) {
+        clearSessionCookies(cookies);
+        throw redirect(303, '/login?password=changed');
+    }
+    setSessionCookies(cookies, result.session, cookies.get('active_band_id'));
+    throw redirect(303, '/');
+}
+
 export const load: PageServerLoad = async ({ fetch }) => {
     const [apiTokens, loginMethods] = await Promise.all([
         loadOrNull<ApiToken[]>(fetch, '/api/user/api-tokens'),
@@ -25,7 +40,7 @@ export const load: PageServerLoad = async ({ fetch }) => {
 };
 
 export const actions: Actions = {
-    changePassword: async ({ request, fetch }) => {
+    changePassword: async ({ request, fetch, cookies }) => {
         const data = await request.formData();
         const currentPassword = data.get('current_password');
         const newPassword = data.get('new_password');
@@ -44,7 +59,8 @@ export const actions: Actions = {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
                 current_password: currentPassword,
-                new_password: newPassword
+                new_password: newPassword,
+                refresh_token: cookies.get('refresh_token')
             })
         });
 
@@ -56,11 +72,11 @@ export const actions: Actions = {
             return fail(response.status, { error: result.error || 'Une erreur est survenue.' });
         }
 
-        throw redirect(303, '/');
+        return finishPasswordChange(response, cookies);
     },
 
     // Compte créé avec Google. Le backend refuse si un mot de passe existe déjà.
-    setPassword: async ({ request, fetch }) => {
+    setPassword: async ({ request, fetch, cookies }) => {
         const data = await request.formData();
         const newPassword = data.get('new_password');
         const confirmPassword = data.get('confirm_password');
@@ -75,7 +91,7 @@ export const actions: Actions = {
         const response = await fetch('/api/user/password', {
             method: 'PUT',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ new_password: newPassword })
+            body: JSON.stringify({ new_password: newPassword, refresh_token: cookies.get('refresh_token') })
         });
 
         if (!response.ok) {
@@ -86,7 +102,7 @@ export const actions: Actions = {
             return fail(response.status, { error: result?.error || 'Une erreur est survenue.' });
         }
 
-        throw redirect(303, '/');
+        return finishPasswordChange(response, cookies);
     },
 
     unlinkGoogle: async ({ request, fetch }) => {

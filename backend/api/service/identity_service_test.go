@@ -391,16 +391,18 @@ func TestUserService_AccountWithoutPassword(t *testing.T) {
 	t.Run("premier mot de passe sans l'actuel", func(t *testing.T) {
 		f := newIdentityFixture(t)
 		f.users.EXPECT().FindUserByID(ctx, 1).Return(account, nil)
-		f.users.EXPECT().SetInitialPassword(ctx, 1, gomock.Not("")).Return(nil)
-		if err := f.Users.UpdatePassword(ctx, 1, UpdatePasswordPayload{NewPassword: "Password123!"}); err != nil {
+		f.users.EXPECT().ChangePassword(ctx, gomock.Cond(func(c model.PasswordChange) bool {
+			return c.UserID == 1 && c.CurrentHash == "" && c.NewHash != ""
+		})).Return(false, nil)
+		if _, err := f.Users.UpdatePassword(ctx, 1, UpdatePasswordPayload{NewPassword: "Password123!"}); err != nil {
 			t.Error(err)
 		}
 	})
 	t.Run("mot de passe défini entre-temps", func(t *testing.T) {
 		f := newIdentityFixture(t)
 		f.users.EXPECT().FindUserByID(ctx, 1).Return(account, nil)
-		f.users.EXPECT().SetInitialPassword(ctx, 1, gomock.Any()).Return(repository.ErrPasswordAlreadySet)
-		if err := f.Users.UpdatePassword(ctx, 1, UpdatePasswordPayload{NewPassword: "Password123!"}); !errors.Is(err, ErrWrongCurrentPassword) {
+		f.users.EXPECT().ChangePassword(ctx, gomock.Any()).Return(false, repository.ErrPasswordChanged)
+		if _, err := f.Users.UpdatePassword(ctx, 1, UpdatePasswordPayload{NewPassword: "Password123!"}); !errors.Is(err, ErrWrongCurrentPassword) {
 			t.Errorf("erreur = %v", err)
 		}
 	})
@@ -408,7 +410,7 @@ func TestUserService_AccountWithoutPassword(t *testing.T) {
 		f := newIdentityFixture(t)
 		hash, _ := hashPasswordForTest("Password123!")
 		f.users.EXPECT().FindUserByID(ctx, 1).Return(model.User{ID: 1, PasswordHash: hash}, nil)
-		if err := f.Users.UpdatePassword(ctx, 1, UpdatePasswordPayload{NewPassword: "NewPassword1!"}); !errors.Is(err, ErrWrongCurrentPassword) {
+		if _, err := f.Users.UpdatePassword(ctx, 1, UpdatePasswordPayload{NewPassword: "NewPassword1!"}); !errors.Is(err, ErrWrongCurrentPassword) {
 			t.Errorf("erreur = %v", err)
 		}
 	})

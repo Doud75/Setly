@@ -6,10 +6,19 @@ type FakeFetch = (url: string, init?: RequestInit) => Promise<Response>;
 
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
 
-function run(handler: unknown, fetch: FakeFetch, fields: Record<string, string> = {}) {
+function cookieJar(values: Record<string, string> = {}) {
+    return {
+        values,
+        get: (name: string) => values[name],
+        set: (name: string, value: string) => void (values[name] = value),
+        delete: (name: string) => void delete values[name]
+    };
+}
+
+function run(handler: unknown, fetch: FakeFetch, fields: Record<string, string> = {}, cookies = cookieJar()) {
     const formData = new FormData();
     for (const [name, value] of Object.entries(fields)) formData.set(name, value);
-    return (handler as Handler)({ fetch, request: { formData: async () => formData } });
+    return (handler as Handler)({ fetch, cookies, request: { formData: async () => formData } });
 }
 
 beforeEach(() => {
@@ -86,14 +95,70 @@ describe('revokeToken', () => {
     });
 });
 
+describe.each([
+    ['changePassword', actions.changePassword, { current_password: 'OldPassword1!' }],
+    ['setPassword', actions.setPassword, {}]
+])('%s session', (_, action, current) => {
+    const fields = { ...current, new_password: 'Password123!', confirm_password: 'Password123!' };
+    const session = {
+        token: 'new-jwt',
+        refresh_token: 'new-refresh',
+        bands: [{ id: 3 }, { id: 7 }],
+        default_band_id: 3
+    };
+    const loggedIn = (activeBandId = '7') =>
+        cookieJar({ jwt_token: 'jwt', refresh_token: 'refresh', user_bands: '[]', active_band_id: activeBandId });
+
+    it('sends the refresh token, then installs the new session and keeps the active band', async () => {
+        const fetch = vi.fn<FakeFetch>(async () => json(200, { message: 'ok', session }));
+        const cookies = loggedIn();
+
+        await expect(run(action, fetch, fields, cookies)).rejects.toMatchObject({ status: 303, location: '/' });
+        expect(fetch.mock.calls[0][0]).toBe('/api/user/password');
+        expect(JSON.parse(String(fetch.mock.calls[0][1]?.body))).toEqual({
+            ...current,
+            new_password: 'Password123!',
+            refresh_token: 'refresh'
+        });
+        expect(cookies.values).toEqual({
+            jwt_token: 'new-jwt',
+            refresh_token: 'new-refresh',
+            user_bands: '[{"id":3},{"id":7}]',
+            active_band_id: '7'
+        });
+    });
+
+    it('falls back to the default band when the active one is gone', async () => {
+        const cookies = loggedIn('9');
+        await expect(run(action, async () => json(200, { session }), fields, cookies)).rejects.toMatchObject({
+            location: '/'
+        });
+        expect(cookies.values.active_band_id).toBe('3');
+    });
+
+    it.each([
+        ['no session', () => json(200, { message: 'ok', session: null })],
+        ['an unreadable body', () => new Response('<html>', { status: 200 })]
+    ])('logs out with a success message on %s', async (_name, respond) => {
+        const cookies = loggedIn();
+        await expect(run(action, async () => respond(), fields, cookies)).rejects.toMatchObject({
+            status: 303,
+            location: '/login?password=changed'
+        });
+        expect(cookies.values).toEqual({});
+    });
+
+    it('keeps the cookies when the backend refuses', async () => {
+        const cookies = loggedIn();
+        const before = { ...cookies.values };
+        const result = await run(action, async () => json(400, { error: 'refusé' }), fields, cookies);
+        expect(result).toMatchObject({ status: 400, data: { error: 'refusé' } });
+        expect(cookies.values).toEqual(before);
+    });
+});
+
 describe('setPassword', () => {
     const fields = { new_password: 'Password123!', confirm_password: 'Password123!' };
-
-    it('sends the new password without the current one', async () => {
-        const fetch = vi.fn<FakeFetch>(async () => json(200, {}));
-        await expect(run(actions.setPassword, fetch, fields)).rejects.toMatchObject({ status: 303, location: '/' });
-        expect(JSON.parse(String(fetch.mock.calls[0][1]?.body))).toEqual({ new_password: 'Password123!' });
-    });
 
     it('explains that a password already exists', async () => {
         const result = await run(actions.setPassword, async () => json(401, { code: 'WRONG_CURRENT_PASSWORD' }), fields);

@@ -129,6 +129,10 @@ func (f *fakeRefreshTokenRepo) CreateUserSession(_ context.Context, userID int, 
 	}
 }
 
+func (f *fakeRefreshTokenRepo) CreatePasswordSession(ctx context.Context, userID int, _ string, hash string, expiresAt time.Time) error {
+	return f.CreateUserSession(ctx, userID, hash, expiresAt)
+}
+
 func (f *fakeRefreshTokenRepo) RotateRefreshToken(ctx context.Context, userID int, oldHash string, newHash string, expiresAt time.Time) error {
 	if f.beforeRotate != nil {
 		f.beforeRotate()
