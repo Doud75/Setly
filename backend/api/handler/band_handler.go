@@ -7,6 +7,7 @@ import (
 	"setlist/api/model"
 	"setlist/api/repository"
 	"setlist/api/service"
+	"time"
 )
 
 type BandHandler struct {
@@ -41,7 +42,12 @@ func mapBandError(err error, operation string) error {
 	case errors.Is(err, service.ErrBandNameRequired):
 		return apierror.ValidationFailed("Le nom du groupe est requis.")
 	case errors.Is(err, service.ErrUserPasswordRequired):
-		return apierror.ValidationFailed("Utilisateur introuvable : un mot de passe est requis pour le créer.")
+		// Code à part : le frontend, qui ne crée pas de compte, y reconnaît un nom inconnu.
+		return apierror.NewUserError(
+			apierror.ErrPasswordRequired,
+			"Utilisateur introuvable : un mot de passe est requis pour le créer.",
+			http.StatusBadRequest,
+		)
 	case errors.Is(err, service.ErrBandNotFoundOrNotMember):
 		return apierror.NotFound("Groupe")
 	case errors.As(err, &ve):
@@ -72,8 +78,22 @@ func (h BandHandler) GetMembers(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
+// InviteMemberResponse porte `status` : "added" pour un compte créé et ajouté au
+// groupe, "invited" pour un compte existant qui doit accepter. L'identifiant et la
+// date de création du compte ne sont renvoyés que pour un compte ajouté.
+type InviteMemberResponse struct {
+	Status    string     `json:"status"`
+	Username  string     `json:"username"`
+	ID        int        `json:"id,omitempty"`
+	CreatedAt *time.Time `json:"created_at,omitempty"`
+}
+
 func (h BandHandler) InviteMember(w http.ResponseWriter, r *http.Request) error {
 	bandID, err := GetBandID(r)
+	if err != nil {
+		return err
+	}
+	inviterID, err := GetUserID(r)
 	if err != nil {
 		return err
 	}
@@ -83,12 +103,17 @@ func (h BandHandler) InviteMember(w http.ResponseWriter, r *http.Request) error 
 		return err
 	}
 
-	user, err := h.UserService.InviteMember(r.Context(), bandID, payload)
+	result, err := h.UserService.InviteMember(r.Context(), bandID, inviterID, payload)
 	if err != nil {
 		return mapBandError(err, "invitation d'un membre")
 	}
 
-	RespondCreated(w, user)
+	response := InviteMemberResponse{Status: result.Status, Username: result.Username}
+	if result.Status == service.MemberAdded {
+		response.ID = result.User.ID
+		response.CreatedAt = &result.User.CreatedAt
+	}
+	RespondCreated(w, response)
 	return nil
 }
 

@@ -165,6 +165,16 @@ Un utilisateur peut appartenir à **plusieurs groupes**. Le groupe courant est m
 
 C'est la dimension la plus facile à casser accidentellement : toute nouvelle requête de données doit être filtrée par le groupe issu du contexte. Les tests E2E `make test-cross-band` et `make test-multi-group` existent précisément pour attraper ces régressions.
 
+### Rejoindre un groupe
+
+Personne n'entre dans un groupe sans son accord. Il y a trois façons d'y entrer :
+
+- **Un lien d'invitation** (`band_invitations`, page `/join/[token]`), valable 3 jours et utilisable par plusieurs personnes.
+- **Une invitation nominative** (`band_member_invitations`), créée quand un admin invite un compte existant par son nom. Elle n'expire pas, et seul son destinataire peut l'accepter ou la refuser, depuis `/dashboard`. Une invitation inexistante et celle d'un autre compte donnent la même réponse `404`.
+- **Un compte créé par un admin** avec un mot de passe temporaire : il est ajouté directement. Seule l'API le permet ; dans l'interface, un nom inconnu renvoie vers le lien d'invitation.
+
+Une invitation en attente ne donne aucun droit, car seule la table `band_users` fait foi. Les opérations qui touchent aux deux tables verrouillent d'abord la ligne du compte (`lockUser`), pour qu'un membre n'ait jamais d'invitation en attente dans son propre groupe, et que le premier groupe rejoint devienne toujours le groupe par défaut.
+
 ## Persistance
 
 - **PostgreSQL** — stockage principal, accédé via `pgx/v5` (pool de connexions). Le schéma évolue uniquement par migrations `golang-migrate` dans `backend/db/migrations/`, en paires `.up.sql` / `.down.sql`.

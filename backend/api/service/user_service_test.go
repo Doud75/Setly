@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"setlist/api/model"
+	"setlist/api/repository"
 	"setlist/api/repository/mocks"
 	"setlist/auth"
 
@@ -400,7 +401,7 @@ func TestUserService_UpdatePassword_Errors(t *testing.T) {
 
 func TestUserService_InviteMember_Errors(t *testing.T) {
 	ctx := context.Background()
-	const bandID = 5
+	const bandID, inviterID = 5, 7
 
 	t.Run("already member -> ErrAlreadyBandMember", func(t *testing.T) {
 		ctrl := gomock.NewController(t)
@@ -413,7 +414,7 @@ func TestUserService_InviteMember_Errors(t *testing.T) {
 		mockUserRepo.EXPECT().FindUserByUsername(ctx, "member").Return(existing, nil)
 		mockUserRepo.EXPECT().IsUserInBand(ctx, existing.ID, bandID).Return(true, nil)
 
-		_, err := svc.InviteMember(ctx, bandID, InviteMemberPayload{Username: "member"})
+		_, err := svc.InviteMember(ctx, bandID, inviterID, InviteMemberPayload{Username: "member"})
 		if !errors.Is(err, ErrAlreadyBandMember) {
 			t.Fatalf("expected ErrAlreadyBandMember, got %v", err)
 		}
@@ -428,7 +429,7 @@ func TestUserService_InviteMember_Errors(t *testing.T) {
 
 		mockUserRepo.EXPECT().FindUserByUsername(ctx, "newuser").Return(model.User{}, pgx.ErrNoRows)
 
-		_, err := svc.InviteMember(ctx, bandID, InviteMemberPayload{Username: "newuser"})
+		_, err := svc.InviteMember(ctx, bandID, inviterID, InviteMemberPayload{Username: "newuser"})
 		if !errors.Is(err, ErrUserPasswordRequired) {
 			t.Fatalf("expected ErrUserPasswordRequired, got %v", err)
 		}
@@ -437,13 +438,69 @@ func TestUserService_InviteMember_Errors(t *testing.T) {
 	t.Run("empty username -> ValidationError", func(t *testing.T) {
 		svc := UserService{}
 
-		_, err := svc.InviteMember(ctx, bandID, InviteMemberPayload{Username: ""})
+		_, err := svc.InviteMember(ctx, bandID, inviterID, InviteMemberPayload{Username: ""})
 
 		var ve *ValidationError
 		if !errors.As(err, &ve) {
 			t.Fatalf("expected *ValidationError, got %v", err)
 		}
 	})
+}
+
+// Aucun EXPECT sur AddUserToBand : gomock échoue si un compte existant est ajouté
+// sans son accord.
+func TestUserService_InviteMember_ExistingAccount(t *testing.T) {
+	ctx := context.Background()
+	const bandID, inviterID = 5, 7
+	existing := model.User{ID: 42, Username: "zoe"}
+	dbDown := errors.New("db down")
+
+	cases := []struct {
+		name      string
+		createErr error
+		want      InviteMemberResult
+		wantErr   error
+	}{
+		{"pending invitation", nil, InviteMemberResult{Status: MemberInvited, Username: "zoe"}, nil},
+		{"joined meanwhile", repository.ErrAlreadyMember, InviteMemberResult{}, ErrAlreadyBandMember},
+		{"database failure", dbDown, InviteMemberResult{}, dbDown},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			ctrl := gomock.NewController(t)
+			users := mocks.NewMockUserRepository(ctrl)
+			invitations := mocks.NewMockMemberInvitationRepository(ctrl)
+			svc := UserService{UserRepo: users, MemberInvitationRepo: invitations}
+
+			users.EXPECT().FindUserByUsername(ctx, "zoe").Return(existing, nil)
+			users.EXPECT().IsUserInBand(ctx, existing.ID, bandID).Return(false, nil)
+			invitations.EXPECT().Create(ctx, bandID, existing.ID, inviterID).Return(tc.createErr)
+
+			got, err := svc.InviteMember(ctx, bandID, inviterID, InviteMemberPayload{Username: " zoe "})
+			if !errors.Is(err, tc.wantErr) || got != tc.want {
+				t.Errorf("got %+v, %v; want %+v, %v", got, err, tc.want, tc.wantErr)
+			}
+		})
+	}
+}
+
+func TestUserService_InviteMember_NewAccountIsAdded(t *testing.T) {
+	ctx := context.Background()
+	const bandID, inviterID = 5, 7
+	password := "StrongPass1!"
+	created := model.User{ID: 43, Username: "nouveau"}
+
+	ctrl := gomock.NewController(t)
+	users := mocks.NewMockUserRepository(ctrl)
+	svc := UserService{UserRepo: users, MemberInvitationRepo: mocks.NewMockMemberInvitationRepository(ctrl)}
+	users.EXPECT().FindUserByUsername(ctx, "nouveau").Return(model.User{}, pgx.ErrNoRows)
+	users.EXPECT().CreateUserAndAddToBand(ctx, bandID, "nouveau", gomock.Not(password), "member").Return(created, nil)
+
+	got, err := svc.InviteMember(ctx, bandID, inviterID, InviteMemberPayload{Username: "nouveau", Password: &password})
+	want := InviteMemberResult{Status: MemberAdded, Username: "nouveau", User: created}
+	if err != nil || got != want {
+		t.Errorf("got %+v, %v; want %+v", got, err, want)
+	}
 }
 
 func TestUserService_ChangeMemberRole(t *testing.T) {

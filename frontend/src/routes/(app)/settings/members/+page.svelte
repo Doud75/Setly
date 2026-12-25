@@ -1,5 +1,7 @@
 <script lang="ts">
     import { enhance } from '$app/forms';
+    import InviteMemberForm from '$lib/components/invitation/InviteMemberForm.svelte';
+    import PendingInvitations from '$lib/components/invitation/PendingInvitations.svelte';
     import type { ActionData, PageData } from './$types';
 
     let inviteLink = $state('');
@@ -146,9 +148,15 @@
                     <p class="mt-4 text-sm text-slate-500 dark:text-slate-400">Aucun membre dans ce groupe.</p>
                 {/if}
             </div>
+
+            {#if form?.cancelError}
+                <p role="alert" class="mt-6 text-sm text-red-500">{form.cancelError}</p>
+            {/if}
+            <PendingInvitations invitations={data.invitations} />
         </div>
 
         <div class="lg:col-span-1 space-y-6">
+            <InviteMemberForm result={form} />
             <div class="rounded-xl bg-white p-6 shadow-lg dark:bg-slate-800">
                 <h2 class="text-xl font-semibold text-slate-800 dark:text-slate-100">Inviter par lien</h2>
                 <p class="mt-1 text-sm text-slate-500 dark:text-slate-400">

@@ -266,10 +266,33 @@ func (r *PgUserRepository) IsUserInBand(ctx context.Context, userID int, bandID 
 	return exists, err
 }
 
+// AddUserToBand supprime aussi l'invitation en attente de ce compte dans ce groupe,
+// devenue sans objet. Retourne ErrAlreadyMember, sans toucher au rôle, si la personne
+// est déjà entrée, par exemple en acceptant l'invitation au même moment.
 func (r *PgUserRepository) AddUserToBand(ctx context.Context, userID, bandID int, role string) error {
-	query := `INSERT INTO band_users (user_id, band_id, role) VALUES ($1, $2, $3)`
-	_, err := r.DB.Exec(ctx, query, userID, bandID, role)
-	return err
+	tx, err := r.DB.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+
+	if err := lockUser(ctx, tx, userID); err != nil {
+		return err
+	}
+	inserted, err := insertMember(ctx, tx, userID, bandID, role)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM band_member_invitations WHERE user_id = $1 AND band_id = $2`, userID, bandID); err != nil {
+		return err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return err
+	}
+	if !inserted {
+		return ErrAlreadyMember
+	}
+	return nil
 }
 
 func (r *PgUserRepository) UpdateUserRoleInBand(ctx context.Context, userID, bandID int, role string) error {

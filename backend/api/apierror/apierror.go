@@ -144,6 +144,7 @@ const (
 	ErrForbidden           = "FORBIDDEN"
 	ErrInsufficientScope   = "INSUFFICIENT_SCOPE"
 	ErrRateLimited         = "RATE_LIMITED"
+	ErrPasswordRequired    = "PASSWORD_REQUIRED"
 
 	ErrServiceUnavailable    = "SERVICE_UNAVAILABLE"
 	ErrInvalidOAuthState     = "INVALID_OAUTH_STATE"
