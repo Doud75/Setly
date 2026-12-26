@@ -26,10 +26,12 @@ func main() {
 
 	userRepo := &repository.PgUserRepository{DB: dbPool}
 	refreshTokenRepo := &repository.PgRefreshTokenRepository{DB: dbPool}
+	memberInvitationRepo := &repository.PgMemberInvitationRepository{DB: dbPool}
 	userService := service.UserService{
-		UserRepo:         userRepo,
-		RefreshTokenRepo: refreshTokenRepo,
-		JWTSecret:        cfg.JWTSecret,
+		UserRepo:             userRepo,
+		RefreshTokenRepo:     refreshTokenRepo,
+		MemberInvitationRepo: memberInvitationRepo,
+		JWTSecret:            cfg.JWTSecret,
 	}
 	authService := service.AuthService{
 		UserRepo:         userRepo,
@@ -56,7 +58,7 @@ func main() {
 	setlistHandler := handler.SetlistHandler{SetlistService: setlistService}
 
 	invitationRepo := &repository.PgInvitationRepository{DB: dbPool}
-	invitationService := service.InvitationService{InvitationRepo: invitationRepo, UserRepo: userRepo}
+	invitationService := service.InvitationService{InvitationRepo: invitationRepo, MemberInvitationRepo: memberInvitationRepo, UserRepo: userRepo}
 	invitationHandler := handler.InvitationHandler{InvitationService: invitationService}
 
 	apiTokenRepo := &repository.PgAPITokenRepository{DB: dbPool}
@@ -171,6 +173,10 @@ func newRouter(d routerDeps) *http.ServeMux {
 	mux.Handle("GET /api/user/bands", d.authUserOnly(bandsRead, handler.Wrap(d.bandHandler.GetUserBands)))
 	mux.Handle("PUT /api/user/default-band", d.authUserOnly(middleware.DenyPAT, handler.Wrap(d.bandHandler.SetDefaultBand)))
 
+	mux.Handle("GET /api/user/invitations", d.authUserOnly(middleware.DenyPAT, handler.Wrap(d.invitationHandler.ListReceived)))
+	mux.Handle("POST /api/user/invitations/{id}/accept", d.authUserOnly(middleware.DenyPAT, handler.Wrap(d.invitationHandler.AcceptReceived)))
+	mux.Handle("DELETE /api/user/invitations/{id}", d.authUserOnly(middleware.DenyPAT, handler.Wrap(d.invitationHandler.DeclineReceived)))
+
 	mux.Handle("POST /api/user/api-tokens", d.authUserOnly(middleware.DenyPAT, handler.Wrap(d.apiTokenHandler.Create)))
 	mux.Handle("GET /api/user/api-tokens", d.authUserOnly(middleware.DenyPAT, handler.Wrap(d.apiTokenHandler.List)))
 	mux.Handle("DELETE /api/user/api-tokens/{id}", d.authUserOnly(middleware.DenyPAT, handler.Wrap(d.apiTokenHandler.Revoke)))
@@ -194,6 +200,8 @@ func newRouter(d routerDeps) *http.ServeMux {
 	mux.Handle("DELETE /api/bands/{bandId}/members/me", d.authUserOnly(middleware.DenyPAT, handler.Wrap(d.bandHandler.LeaveBand)))
 
 	mux.Handle("POST /api/bands/{bandId}/invitations", d.auth(middleware.DenyPAT, d.admin(handler.Wrap(d.invitationHandler.CreateInvitation))))
+	mux.Handle("GET /api/bands/{bandId}/member-invitations", d.auth(middleware.DenyPAT, d.admin(handler.Wrap(d.invitationHandler.ListPending))))
+	mux.Handle("DELETE /api/bands/{bandId}/member-invitations/{id}", d.auth(middleware.DenyPAT, d.admin(handler.Wrap(d.invitationHandler.CancelPending))))
 	mux.Handle("GET /api/invitations/{token}", handler.Wrap(d.invitationHandler.GetInvitation))
 	mux.Handle("POST /api/invitations/{token}/accept", d.authUserOnly(middleware.DenyPAT, handler.Wrap(d.invitationHandler.AcceptInvitation)))
 

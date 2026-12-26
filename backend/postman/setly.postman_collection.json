@@ -786,7 +786,7 @@
                 "members"
               ]
             },
-            "description": "Crée le compte s'il n'existe pas encore, sinon rattache l'utilisateur existant au groupe.\n\n`password` n'est requis que pour un nouveau compte — remplace le placeholder par un mot de passe réel avant d'envoyer la requête, ne le commite pas.\n\n**Réservé aux admins du groupe.**",
+            "description": "Crée le compte s'il n'existe pas encore et l'ajoute au groupe (`status` vaut `added`). Un compte existant reçoit une invitation en attente (`status` vaut `invited`) et ne rejoint le groupe qu'après l'avoir acceptée.\n\n`password` n'est requis que pour un nouveau compte (sans lui : `400`, code `PASSWORD_REQUIRED`) — remplace le placeholder par un mot de passe réel avant d'envoyer la requête, ne le commite pas.\n\n**Réservé aux admins du groupe.**",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"username\": \"nouveauMembre\",\n  \"password\": \"REMPLACE_MOI\"\n}",
@@ -893,7 +893,7 @@
     },
     {
       "name": "Invitations",
-      "description": "Liens d'invitation à durée limitée pour rejoindre un groupe.",
+      "description": "Liens d'invitation à durée limitée, et invitations nominatives de comptes existants.",
       "item": [
         {
           "name": "Créer une invitation (admin)",
@@ -1003,6 +1003,148 @@
               }
             }
           ]
+        },
+        {
+          "name": "Lister les invitations du groupe (admin)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Band-ID",
+                "value": "{{bandId}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/bands/{{bandId}}/member-invitations",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "bands",
+                "{{bandId}}",
+                "member-invitations"
+              ]
+            },
+            "description": "Comptes invités qui n'ont pas encore répondu : nom d'utilisateur et date. Le script enregistre la première invitation dans `memberInvitationId`.\n\n**Réservé aux admins du groupe.**"
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const res = pm.response.json();",
+                  "if (Array.isArray(res) && res.length > 0) { pm.collectionVariables.set('memberInvitationId', res[0].id); }",
+                  "pm.test('Liste récupérée', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Annuler une invitation (admin)",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "X-Band-ID",
+                "value": "{{bandId}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/bands/{{bandId}}/member-invitations/{{memberInvitationId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "bands",
+                "{{bandId}}",
+                "member-invitations",
+                "{{memberInvitationId}}"
+              ]
+            },
+            "description": "`404` si l'invitation n'est plus en attente ou vient d'un autre groupe.\n\n**Réservé aux admins du groupe.**"
+          },
+          "response": []
+        },
+        {
+          "name": "Lister mes invitations",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/user/invitations",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "user",
+                "invitations"
+              ]
+            },
+            "description": "Invitations en attente de l'utilisateur **connecté** : nom du groupe et de l'admin qui invite (`null` si ce compte n'existe plus). Le script enregistre la première dans `memberInvitationId`."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const res = pm.response.json();",
+                  "if (Array.isArray(res) && res.length > 0) { pm.collectionVariables.set('memberInvitationId', res[0].id); }",
+                  "pm.test('Liste récupérée', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Accepter une invitation reçue",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/user/invitations/{{memberInvitationId}}/accept",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "user",
+                "invitations",
+                "{{memberInvitationId}}",
+                "accept"
+              ]
+            },
+            "description": "Ajoute l'utilisateur **connecté** au groupe avec le rôle `member`. `404` si l'invitation n'existe pas ou s'adresse à un autre compte."
+          },
+          "response": []
+        },
+        {
+          "name": "Refuser une invitation reçue",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/user/invitations/{{memberInvitationId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "user",
+                "invitations",
+                "{{memberInvitationId}}"
+              ]
+            },
+            "description": "`404` si l'invitation n'existe pas ou s'adresse à un autre compte."
+          },
+          "response": []
         }
       ]
     },
@@ -1825,6 +1967,11 @@
     },
     {
       "key": "apiTokenId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "memberInvitationId",
       "value": "",
       "type": "string"
     }

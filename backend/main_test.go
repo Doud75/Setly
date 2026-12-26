@@ -48,6 +48,10 @@ var protectedRoutes = map[string]routePolicy{
 	"GET /api/user/api-tokens":         {userOnly, false, "", true},
 	"DELETE /api/user/api-tokens/{id}": {userOnly, false, "", true},
 
+	"GET /api/user/invitations":              {userOnly, false, "", true},
+	"POST /api/user/invitations/{id}/accept": {userOnly, false, "", true},
+	"DELETE /api/user/invitations/{id}":      {userOnly, false, "", true},
+
 	"GET /api/user/identities":               {userOnly, false, "", true},
 	"POST /api/user/identities/google/start": {userOnly, false, "", true},
 	"POST /api/user/identities/google":       {userOnly, false, "", true},
@@ -61,6 +65,9 @@ var protectedRoutes = map[string]routePolicy{
 	"DELETE /api/bands/{bandId}/members/me":         {userOnly, false, "", true},
 	"POST /api/bands/{bandId}/invitations":          {band, true, "", true},
 	"POST /api/invitations/{token}/accept":          {userOnly, false, "", true},
+
+	"GET /api/bands/{bandId}/member-invitations":         {band, true, "", true},
+	"DELETE /api/bands/{bandId}/member-invitations/{id}": {band, true, "", true},
 
 	"POST /api/setlist":                 {band, false, model.ScopeSetlistsWrite, false},
 	"GET /api/setlist":                  {band, false, model.ScopeSetlistsRead, false},

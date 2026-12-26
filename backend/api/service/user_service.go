@@ -26,9 +26,10 @@ var (
 )
 
 type UserService struct {
-	UserRepo         repository.UserRepository
-	RefreshTokenRepo repository.RefreshTokenRepository
-	JWTSecret        string
+	UserRepo             repository.UserRepository
+	RefreshTokenRepo     repository.RefreshTokenRepository
+	MemberInvitationRepo repository.MemberInvitationRepository
+	JWTSecret            string
 }
 
 type AuthPayload struct {
@@ -52,6 +53,19 @@ type UpdatePasswordPayload struct {
 type InviteMemberPayload struct {
 	Username string  `json:"username"`
 	Password *string `json:"password"`
+}
+
+const (
+	MemberAdded   = "added"
+	MemberInvited = "invited"
+)
+
+// InviteMemberResult distingue un compte créé et ajouté (MemberAdded, avec User) d'un
+// compte existant, qui doit d'abord accepter (MemberInvited, User vide).
+type InviteMemberResult struct {
+	Status   string
+	Username string
+	User     model.User
 }
 
 type AuthResponse struct {
@@ -225,12 +239,14 @@ func (s UserService) GetBandMembers(ctx context.Context, bandID int) ([]model.Ba
 	return s.UserRepo.GetMembersByBandID(ctx, bandID)
 }
 
-func (s UserService) InviteMember(ctx context.Context, bandID int, payload InviteMemberPayload) (model.User, error) {
+// InviteMember crée et ajoute un compte inconnu, mais n'ajoute jamais un compte
+// existant sans son accord : il reçoit une invitation en attente.
+func (s UserService) InviteMember(ctx context.Context, bandID, inviterID int, payload InviteMemberPayload) (InviteMemberResult, error) {
 	if payload.Username == "" {
-		return model.User{}, &ValidationError{Msg: "le nom d'utilisateur est requis"}
+		return InviteMemberResult{}, &ValidationError{Msg: "le nom d'utilisateur est requis"}
 	}
 	if err := ValidateUsername(payload.Username); err != nil {
-		return model.User{}, err
+		return InviteMemberResult{}, err
 	}
 	payload.Username = SanitizeString(payload.Username)
 
@@ -238,41 +254,44 @@ func (s UserService) InviteMember(ctx context.Context, bandID int, payload Invit
 	if err == nil {
 		isMember, err := s.UserRepo.IsUserInBand(ctx, existingUser.ID, bandID)
 		if err != nil {
-			return model.User{}, err
+			return InviteMemberResult{}, err
 		}
 		if isMember {
-			return model.User{}, ErrAlreadyBandMember
+			return InviteMemberResult{}, ErrAlreadyBandMember
 		}
 
-		err = s.UserRepo.AddUserToBand(ctx, existingUser.ID, bandID, "member")
-		if err != nil {
-			return model.User{}, err
+		err = s.MemberInvitationRepo.Create(ctx, bandID, existingUser.ID, inviterID)
+		if errors.Is(err, repository.ErrAlreadyMember) {
+			return InviteMemberResult{}, ErrAlreadyBandMember
 		}
-		return existingUser, nil
+		if err != nil {
+			return InviteMemberResult{}, err
+		}
+		return InviteMemberResult{Status: MemberInvited, Username: existingUser.Username}, nil
 	}
 
 	if !errors.Is(err, pgx.ErrNoRows) {
-		return model.User{}, err
+		return InviteMemberResult{}, err
 	}
 
 	if payload.Password == nil || *payload.Password == "" {
-		return model.User{}, ErrUserPasswordRequired
+		return InviteMemberResult{}, ErrUserPasswordRequired
 	}
 	if err := ValidatePassword(*payload.Password); err != nil {
-		return model.User{}, err
+		return InviteMemberResult{}, err
 	}
 
 	hashedPassword, err := auth.HashPassword(*payload.Password)
 	if err != nil {
-		return model.User{}, err
+		return InviteMemberResult{}, err
 	}
 
 	newUser, err := s.UserRepo.CreateUserAndAddToBand(ctx, bandID, payload.Username, hashedPassword, "member")
 	if err != nil {
-		return model.User{}, err
+		return InviteMemberResult{}, err
 	}
 
-	return newUser, nil
+	return InviteMemberResult{Status: MemberAdded, Username: newUser.Username, User: newUser}, nil
 }
 
 func (s UserService) RemoveMember(ctx context.Context, bandID int, userID int) error {

@@ -24,7 +24,7 @@ describe("lien d'invitation", () => {
 		);
 		app = mount(MembersPage as never, {
 			target: document.body,
-			props: { data: { members: [], activeBandId: '3', user: { id: 1 } }, form: null }
+			props: { data: { members: [], invitations: [], activeBandId: '3', user: { id: 1 } }, form: null }
 		} as never);
 		flushSync();
 

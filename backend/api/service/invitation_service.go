@@ -4,14 +4,16 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"setlist/api/model"
 	"setlist/api/repository"
 	"time"
 )
 
 type InvitationService struct {
-	InvitationRepo repository.InvitationRepository
-	UserRepo       repository.UserRepository
+	InvitationRepo       repository.InvitationRepository
+	MemberInvitationRepo repository.MemberInvitationRepository
+	UserRepo             repository.UserRepository
 }
 
 func generateToken() (string, error) {
@@ -81,14 +83,32 @@ func (s InvitationService) AcceptInvitation(ctx context.Context, token string, u
 	}
 
 	err = s.UserRepo.AddUserToBand(ctx, userID, invitation.BandID, invitation.Role)
+	if errors.Is(err, repository.ErrAlreadyMember) {
+		return nil, ErrAlreadyBandMember
+	}
 	if err != nil {
 		return nil, err
 	}
 
-	bands, err := s.UserRepo.FindBandsWithRoleByUserID(ctx, userID)
-	if err == nil && len(bands) == 1 {
-		_ = s.UserRepo.SetDefaultBand(ctx, userID, invitation.BandID)
-	}
-
 	return invitation, nil
+}
+
+func (s InvitationService) ListReceivedInvitations(ctx context.Context, userID int) ([]model.ReceivedInvitation, error) {
+	return s.MemberInvitationRepo.ListByUserID(ctx, userID)
+}
+
+func (s InvitationService) AcceptReceivedInvitation(ctx context.Context, invitationID, userID int) (model.Band, error) {
+	return s.MemberInvitationRepo.Accept(ctx, invitationID, userID)
+}
+
+func (s InvitationService) DeclineReceivedInvitation(ctx context.Context, invitationID, userID int) error {
+	return s.MemberInvitationRepo.Decline(ctx, invitationID, userID)
+}
+
+func (s InvitationService) ListPendingInvitations(ctx context.Context, bandID int) ([]model.PendingInvitation, error) {
+	return s.MemberInvitationRepo.ListByBandID(ctx, bandID)
+}
+
+func (s InvitationService) CancelPendingInvitation(ctx context.Context, invitationID, bandID int) error {
+	return s.MemberInvitationRepo.Cancel(ctx, invitationID, bandID)
 }
