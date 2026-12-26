@@ -76,7 +76,7 @@ func newIdentityFixture(t *testing.T) *identityFixture {
 		identities: mocks.NewMockUserIdentityRepository(ctrl),
 	}
 	f.IdentityService = IdentityService{
-		Users:      UserService{UserRepo: f.users, RefreshTokenRepo: f.sessions, JWTSecret: "testsecret"},
+		Users:      UserService{UserRepo: f.users, RefreshTokenRepo: f.sessions, JWTSecret: "testsecret", Redis: client},
 		Identities: f.identities,
 		Google:     f.google,
 		Redis:      client,

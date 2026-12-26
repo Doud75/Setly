@@ -105,7 +105,7 @@ Chaque route protégée déclare dans `backend/main.go` le scope qu'elle exige (
 
 ### Changement de mot de passe
 
-`PUT /api/user/password` ferme toutes les sessions du compte et révoque ses tokens d'accès, y compris quand un compte créé avec Google définit son premier mot de passe. `ChangePassword` fait tout dans une seule transaction, sous le verrou utilisateur que prennent aussi les créations de session. Règles à préserver :
+`PUT /api/user/password` ferme toutes les sessions du compte et révoque ses tokens d'accès, y compris quand un compte créé avec Google définit son premier mot de passe. `ChangePassword` fait tout dans une seule transaction, sous le verrou utilisateur que prennent aussi les créations de session. Le mot de passe actuel est vérifié par `confirmPassword`, avec le compteur d'essais partagé avec Google et l'email : un changement échoue donc si Redis ne répond pas. Règles à préserver :
 
 - **Une nouvelle session contre un refresh token valide du même compte.** Sans lui, aucune session n'est ouverte : un JWT de 30 minutes ne doit pas se changer en session de 180 jours. SvelteKit lit le cookie et le transmet ; le proxy `/api/*` ne relaie pas cette route au navigateur, car sa réponse porte la session.
 - **Une connexion par mot de passe revérifie le hash sous le verrou** (`CreatePasswordSession`) : l'ancien mot de passe, vérifié juste avant le changement, n'ouvre pas de session juste après.

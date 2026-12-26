@@ -47,6 +47,9 @@ Les catégories utilisées sont : `Ajouté`, `Modifié`, `Déprécié`, `Retiré
 
 ### Sécurité
 
+- Changer de mot de passe limite les essais du mot de passe actuel : après 5 erreurs, le compte attend
+  15 minutes. Lier ou délier Google et modifier son email utilisent le même compteur
+  ([#152](https://github.com/Doud75/Setly/issues/152)).
 - Changer de mot de passe déconnecte tous les autres appareils, au lieu de leur laisser leur session jusqu'à
   180 jours. Un appareil déconnecté peut encore utiliser les setlists, chansons et interludes pendant 30 minutes
   au plus, mais ne peut plus rien changer au compte ni aux membres des groupes. « Mon Compte » prévient aussi

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/redis/go-redis/v9"
 )
 
 var (
@@ -31,6 +32,8 @@ type UserService struct {
 	JWTSecret        string
 	// Email est nil quand l'envoi d'emails n'est pas configuré.
 	Email *EmailService
+	// Redis compte les essais du mot de passe actuel. Voir confirmPassword.
+	Redis *redis.Client
 }
 
 type AuthPayload struct {
@@ -192,13 +195,9 @@ func newAuthResponse(token, refreshToken string, bands []model.BandWithRole) *Au
 // sessions du compte sont fermées. Retourne la nouvelle session de l'appareil, ou nil
 // s'il n'a pas présenté de refresh token valide.
 func (s UserService) UpdatePassword(ctx context.Context, userID int, payload UpdatePasswordPayload) (*AuthResponse, error) {
-	user, err := s.UserRepo.FindUserByID(ctx, userID)
+	user, err := confirmPassword(ctx, s.UserRepo, s.Redis, userID, payload.CurrentPassword)
 	if err != nil {
-		return nil, mapNotFound(err, ErrUserNotFound)
-	}
-
-	if user.HasPassword() && !auth.CheckPasswordHash(payload.CurrentPassword, user.PasswordHash) {
-		return nil, ErrWrongCurrentPassword
+		return nil, err
 	}
 
 	if err := ValidatePassword(payload.NewPassword); err != nil {

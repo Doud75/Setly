@@ -86,6 +86,7 @@ func newApp(cfg config.Config, redisClient *redis.Client, repos repositories) *h
 		RefreshTokenRepo: repos.refreshTokens,
 		JWTSecret:        cfg.JWTSecret,
 		Email:            emailService,
+		Redis:            redisClient,
 	}
 	authService := service.AuthService{
 		UserRepo:         repos.users,
