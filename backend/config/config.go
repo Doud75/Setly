@@ -15,12 +15,27 @@ type Config struct {
 	GoogleClientID     string
 	GoogleClientSecret string
 	GoogleRedirectURL  string
+
+	SMTPHost     string
+	SMTPPort     string
+	SMTPUsername string
+	SMTPPassword string
+	SMTPFrom     string
+	// PublicURL est l'adresse du site (ORIGIN, comme le frontend), pour les liens des emails.
+	PublicURL string
 }
 
 // GoogleEnabled indique si la connexion Google est configurée. Une configuration
 // partielle la désactive.
 func (c Config) GoogleEnabled() bool {
 	return c.GoogleClientID != "" && c.GoogleClientSecret != "" && c.GoogleRedirectURL != ""
+}
+
+// EmailEnabled indique si l'envoi d'emails est configuré. Le frontend applique la même
+// règle (isEmailEnabled) : les deux lisent le même `.env`.
+func (c Config) EmailEnabled() bool {
+	return c.SMTPHost != "" && c.SMTPPort != "" && c.SMTPUsername != "" && c.SMTPPassword != "" &&
+		c.SMTPFrom != "" && c.PublicURL != ""
 }
 
 func Load() Config {
@@ -54,5 +69,12 @@ func Load() Config {
 		GoogleClientID:     os.Getenv("GOOGLE_CLIENT_ID"),
 		GoogleClientSecret: os.Getenv("GOOGLE_CLIENT_SECRET"),
 		GoogleRedirectURL:  os.Getenv("GOOGLE_REDIRECT_URL"),
+
+		SMTPHost:     os.Getenv("SMTP_HOST"),
+		SMTPPort:     os.Getenv("SMTP_PORT"),
+		SMTPUsername: os.Getenv("SMTP_USERNAME"),
+		SMTPPassword: os.Getenv("SMTP_PASSWORD"),
+		SMTPFrom:     os.Getenv("SMTP_FROM"),
+		PublicURL:    os.Getenv("ORIGIN"),
 	}
 }

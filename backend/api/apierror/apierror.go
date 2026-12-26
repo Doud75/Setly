@@ -87,6 +87,12 @@ func Unauthorized(msg string) *AppError {
 	return NewUserError(ErrUnauthorized, msg, http.StatusUnauthorized)
 }
 
+// SessionOutdated signale un JWT émis avant le dernier changement de mot de passe. Son
+// code est distinct : le frontend doit renouveler la session ou renvoyer à la connexion.
+func SessionOutdated() *AppError {
+	return NewUserError(ErrSessionOutdated, "Votre mot de passe a changé depuis l'ouverture de cette session. Reconnectez-vous.", http.StatusUnauthorized)
+}
+
 func Forbidden(msg string) *AppError {
 	return NewUserError(ErrForbidden, msg, http.StatusForbidden)
 }
@@ -126,6 +132,22 @@ func LastLoginMethod() *AppError {
 	return NewUserError(ErrLastLoginMethod, "Définissez un mot de passe avant de délier Google : c'est votre seul moyen de connexion.", http.StatusConflict)
 }
 
+func TooManyEmails() *AppError {
+	return NewUserError(ErrRateLimited, "Trop d'emails de confirmation demandés. Réessayez plus tard.", http.StatusTooManyRequests)
+}
+
+func NoPendingEmail() *AppError {
+	return NewUserError(ErrNotFound, "Aucune adresse n'attend de confirmation. Saisissez-la à nouveau.", http.StatusNotFound)
+}
+
+func InvalidEmailToken() *AppError {
+	return NewUserError(ErrInvalidEmailToken, "Ce lien n'est plus valable : il a expiré, a déjà été utilisé ou a été remplacé par un plus récent.", http.StatusBadRequest)
+}
+
+func EmailTaken() *AppError {
+	return NewUserError(ErrEmailTaken, "Cette adresse est déjà utilisée par un autre compte.", http.StatusConflict)
+}
+
 func TooManyPasswordAttempts() *AppError {
 	return NewUserError(ErrRateLimited, "Trop de mots de passe incorrects. Réessayez dans quelques minutes.", http.StatusTooManyRequests)
 }
@@ -141,9 +163,11 @@ const (
 	ErrWrongCurrentPassword = "WRONG_CURRENT_PASSWORD"
 	ErrInternal            = "INTERNAL_ERROR"
 	ErrUnauthorized        = "UNAUTHORIZED"
+	ErrSessionOutdated     = "SESSION_OUTDATED"
 	ErrForbidden           = "FORBIDDEN"
 	ErrInsufficientScope   = "INSUFFICIENT_SCOPE"
 	ErrRateLimited         = "RATE_LIMITED"
+	ErrPasswordRequired    = "PASSWORD_REQUIRED"
 
 	ErrServiceUnavailable    = "SERVICE_UNAVAILABLE"
 	ErrInvalidOAuthState     = "INVALID_OAUTH_STATE"
@@ -152,4 +176,6 @@ const (
 	ErrIdentityTaken         = "IDENTITY_TAKEN"
 	ErrProviderAlreadyLinked = "PROVIDER_ALREADY_LINKED"
 	ErrLastLoginMethod       = "LAST_LOGIN_METHOD"
+	ErrInvalidEmailToken     = "INVALID_EMAIL_TOKEN"
+	ErrEmailTaken            = "EMAIL_TAKEN"
 )

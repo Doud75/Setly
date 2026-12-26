@@ -85,6 +85,7 @@ export async function googleFailure(response: Response): Promise<GoogleResult> {
 		case 'FORBIDDEN':
 			return 'account';
 		case 'UNAUTHORIZED':
+		case 'SESSION_OUTDATED':
 			return 'session';
 		default:
 			return 'unavailable';

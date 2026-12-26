@@ -48,6 +48,7 @@ func newPATUserRepo(t *testing.T, role string) *mocks.MockUserRepository {
 		DoAndReturn(func(_ context.Context, userID, bandID int) (bool, error) {
 			return userID == patUserID && bandID == ownBandID, nil
 		}).AnyTimes()
+	repo.EXPECT().GetPasswordChangedAt(gomock.Any(), patUserID).Return(nil, nil).AnyTimes()
 	repo.EXPECT().GetUserRoleInBand(gomock.Any(), patUserID, ownBandID).Return(role, nil).AnyTimes()
 	return repo
 }
@@ -134,7 +135,7 @@ func TestPAT_UserOnlyRoute(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			var reached bool
-			h := JWTAuthUserOnly(testJWTSecret, NewPATAuth(fakeTokens{}, NewRateLimiter(false, nil, nil)))(tt.access, okHandler(&reached))
+			h := JWTAuthUserOnly(testJWTSecret, newPATUserRepo(t, "member"), NewPATAuth(fakeTokens{}, NewRateLimiter(false, nil, nil)))(tt.access, okHandler(&reached))
 			if status, _ := call(h, tt.token, ""); status != tt.wantStatus {
 				t.Errorf("statut = %d, attendu %d", status, tt.wantStatus)
 			}
@@ -195,7 +196,7 @@ func TestJWT_IgnoresPATAccess(t *testing.T) {
 func TestPAT_RateLimitIsPerToken(t *testing.T) {
 	limiter, mr := newTestLimiter(t)
 	var reached bool
-	h := JWTAuthUserOnly(testJWTSecret, NewPATAuth(fakeTokens{}, limiter))(
+	h := JWTAuthUserOnly(testJWTSecret, newPATUserRepo(t, "member"), NewPATAuth(fakeTokens{}, limiter))(
 		RequireScope(model.ScopeSongsRead), okHandler(&reached))
 
 	for i := 0; i < rateMaxInWindow; i++ {
@@ -249,7 +250,7 @@ func TestPAT_FailOpenWhenRedisIsDown(t *testing.T) {
 	mr.Close()
 	for name, l := range map[string]*RateLimiter{"injoignable": limiter, "absent": NewRateLimiter(true, nil, nil)} {
 		var reached bool
-		h := JWTAuthUserOnly(testJWTSecret, NewPATAuth(fakeTokens{}, l))(
+		h := JWTAuthUserOnly(testJWTSecret, newPATUserRepo(t, "member"), NewPATAuth(fakeTokens{}, l))(
 			RequireScope(model.ScopeSongsRead), okHandler(&reached))
 		if status, _ := call(h, readToken, ""); status != 200 {
 			t.Errorf("Redis %s: statut %d", name, status)

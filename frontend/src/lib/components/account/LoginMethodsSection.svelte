@@ -17,7 +17,7 @@
 	let canUnlink = $derived(methods && (methods.has_password || methods.identities.length > 1));
 </script>
 
-<section class="mx-auto mt-8 max-w-3xl rounded-xl bg-white p-6 shadow-lg dark:bg-slate-800">
+<section id="login-methods" class="mx-auto mt-8 max-w-3xl rounded-xl bg-white p-6 shadow-lg dark:bg-slate-800">
 	<h2 class="text-xl font-semibold text-slate-800 dark:text-slate-100">Connexion</h2>
 	<p class="mt-1 text-sm text-slate-500 dark:text-slate-400">
 		Liez un compte Google pour vous connecter sans mot de passe.

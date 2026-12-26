@@ -20,6 +20,8 @@ type InfoHandler struct {
 	InfoRepo repository.InfoRepository
 	UserRepo repository.UserRepository
 	Cache    *redis.Client
+	// EmailEnabled ajoute has_email à la réponse.
+	EmailEnabled bool
 }
 
 // notFoundOrInternal returns a 404 for the given entity only when the error is
@@ -35,6 +37,9 @@ type userInfoResponse struct {
 	Username string `json:"username"`
 	BandName string `json:"band_name"`
 	Role     string `json:"role"`
+	// HasEmail indique si un email est confirmé. Absent si l'envoi d'emails n'est pas
+	// configuré, et jamais mis en cache.
+	HasEmail *bool `json:"has_email,omitempty"`
 }
 
 func (h InfoHandler) GetCurrentUserInfo(w http.ResponseWriter, r *http.Request) error {
@@ -50,11 +55,17 @@ func (h InfoHandler) GetCurrentUserInfo(w http.ResponseWriter, r *http.Request) 
 		return notFoundOrInternal(err, "Utilisateur", "récupération de l'utilisateur")
 	}
 
+	var hasEmail *bool
+	if h.EmailEnabled {
+		hasEmail = &user.HasEmail
+	}
+
 	if !hasBand {
 		RespondOK(w, userInfoResponse{
 			Username: user.Username,
 			BandName: "",
 			Role:     "",
+			HasEmail: hasEmail,
 		})
 		return nil
 	}
@@ -63,6 +74,7 @@ func (h InfoHandler) GetCurrentUserInfo(w http.ResponseWriter, r *http.Request) 
 	if data, ok := cache.Get(r.Context(), h.Cache, cacheKey); ok {
 		var info userInfoResponse
 		if err := json.Unmarshal([]byte(data), &info); err == nil {
+			info.HasEmail = hasEmail
 			RespondOK(w, info)
 			return nil
 		}
@@ -88,6 +100,7 @@ func (h InfoHandler) GetCurrentUserInfo(w http.ResponseWriter, r *http.Request) 
 		cache.Set(r.Context(), h.Cache, cacheKey, string(data), profileCacheTTL)
 	}
 
+	info.HasEmail = hasEmail
 	RespondOK(w, info)
 	return nil
 }

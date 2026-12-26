@@ -13,8 +13,8 @@ import (
 	context "context"
 	reflect "reflect"
 	model "setlist/api/model"
+	time "time"
 
-	pgconn "github.com/jackc/pgx/v5/pgconn"
 	gomock "go.uber.org/mock/gomock"
 )
 
@@ -73,17 +73,17 @@ func (mr *MockUserIdentityRepositoryMockRecorder) FindUserID(ctx, provider, prov
 }
 
 // Link mocks base method.
-func (m *MockUserIdentityRepository) Link(ctx context.Context, userID int, identity model.ExternalIdentity) error {
+func (m *MockUserIdentityRepository) Link(ctx context.Context, userID int, identity model.ExternalIdentity, sessionIssuedAt time.Time) error {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "Link", ctx, userID, identity)
+	ret := m.ctrl.Call(m, "Link", ctx, userID, identity, sessionIssuedAt)
 	ret0, _ := ret[0].(error)
 	return ret0
 }
 
 // Link indicates an expected call of Link.
-func (mr *MockUserIdentityRepositoryMockRecorder) Link(ctx, userID, identity any) *gomock.Call {
+func (mr *MockUserIdentityRepositoryMockRecorder) Link(ctx, userID, identity, sessionIssuedAt any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Link", reflect.TypeOf((*MockUserIdentityRepository)(nil).Link), ctx, userID, identity)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Link", reflect.TypeOf((*MockUserIdentityRepository)(nil).Link), ctx, userID, identity, sessionIssuedAt)
 }
 
 // ListByUserID mocks base method.
@@ -113,48 +113,4 @@ func (m *MockUserIdentityRepository) Unlink(ctx context.Context, userID int, pro
 func (mr *MockUserIdentityRepositoryMockRecorder) Unlink(ctx, userID, provider any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Unlink", reflect.TypeOf((*MockUserIdentityRepository)(nil).Unlink), ctx, userID, provider)
-}
-
-// Mockexecer is a mock of execer interface.
-type Mockexecer struct {
-	ctrl     *gomock.Controller
-	recorder *MockexecerMockRecorder
-	isgomock struct{}
-}
-
-// MockexecerMockRecorder is the mock recorder for Mockexecer.
-type MockexecerMockRecorder struct {
-	mock *Mockexecer
-}
-
-// NewMockexecer creates a new mock instance.
-func NewMockexecer(ctrl *gomock.Controller) *Mockexecer {
-	mock := &Mockexecer{ctrl: ctrl}
-	mock.recorder = &MockexecerMockRecorder{mock}
-	return mock
-}
-
-// EXPECT returns an object that allows the caller to indicate expected use.
-func (m *Mockexecer) EXPECT() *MockexecerMockRecorder {
-	return m.recorder
-}
-
-// Exec mocks base method.
-func (m *Mockexecer) Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error) {
-	m.ctrl.T.Helper()
-	varargs := []any{ctx, sql}
-	for _, a := range args {
-		varargs = append(varargs, a)
-	}
-	ret := m.ctrl.Call(m, "Exec", varargs...)
-	ret0, _ := ret[0].(pgconn.CommandTag)
-	ret1, _ := ret[1].(error)
-	return ret0, ret1
-}
-
-// Exec indicates an expected call of Exec.
-func (mr *MockexecerMockRecorder) Exec(ctx, sql any, args ...any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	varargs := append([]any{ctx, sql}, args...)
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Exec", reflect.TypeOf((*Mockexecer)(nil).Exec), varargs...)
 }

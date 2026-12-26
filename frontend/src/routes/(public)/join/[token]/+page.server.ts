@@ -1,4 +1,5 @@
 import { fail, redirect } from '@sveltejs/kit';
+import { requireCurrentSession } from '$lib/server/currentSession';
 import { SESSION_COOKIE_MAX_AGE } from '$lib/server/session';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -6,7 +7,7 @@ export const load: PageServerLoad = async ({ locals }) => {
     return { user: locals.user ?? null };
 };
 
-export const actions: Actions = {
+export const actions = requireCurrentSession({
     default: async ({ params, fetch, locals, cookies }) => {
         const { token } = params;
 
@@ -59,4 +60,4 @@ export const actions: Actions = {
 
         throw redirect(303, '/');
     }
-};
+} satisfies Actions);

@@ -24,6 +24,7 @@ func (r PgInfoRepository) GetBandByID(ctx context.Context, id int) (model.Band, 
 
 func (r PgInfoRepository) GetUserByID(ctx context.Context, id int) (model.User, error) {
 	var user model.User
-	err := r.DB.QueryRow(ctx, `SELECT id, username FROM users WHERE id = $1`, id).Scan(&user.ID, &user.Username)
+	err := r.DB.QueryRow(ctx, `SELECT id, username, email IS NOT NULL FROM users WHERE id = $1`, id).
+		Scan(&user.ID, &user.Username, &user.HasEmail)
 	return user, err
 }

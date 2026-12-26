@@ -2,6 +2,7 @@ package service
 
 import (
 	"fmt"
+	"net/mail"
 	"regexp"
 	"strings"
 	"unicode"
@@ -59,6 +60,20 @@ func ValidatePassword(password string) error {
 	}
 	if !hasSpecial {
 		return &ValidationError{Msg: "le mot de passe doit contenir au moins un caractère spécial"}
+	}
+	return nil
+}
+
+// Forme acceptée par <input type="email">, avec un domaine complet. ASCII seulement.
+var emailPattern = regexp.MustCompile("^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@" +
+	`[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)+$`)
+
+// ValidateEmail attend une adresse sans espaces autour.
+func ValidateEmail(email string) error {
+	// ParseAddress refuse en plus les points mal placés avant le « @ ».
+	_, err := mail.ParseAddress(email)
+	if err != nil || len(email) > 254 || !emailPattern.MatchString(email) {
+		return &ValidationError{Msg: "l'adresse email n'est pas valide"}
 	}
 	return nil
 }

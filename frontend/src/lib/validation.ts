@@ -34,6 +34,16 @@ export const validatePassword = (password: string): ValidationResult => {
     return { success: true };
 };
 
+// Même règle que le backend (ValidateEmail), qui a le dernier mot.
+export const validateEmail = (email: string): ValidationResult => {
+    const label = '[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?';
+    const regex = new RegExp(`^[a-zA-Z0-9.!#$%&'*+/=?^_\`{|}~-]{1,64}@${label}(?:\\.${label})+$`);
+    if (email.length > 254 || !regex.test(email)) {
+        return { success: false, error: "L'adresse email n'est pas valide." };
+    }
+    return { success: true };
+};
+
 export const sanitizeText = (text: string): string => {
     return text.trim();
 };

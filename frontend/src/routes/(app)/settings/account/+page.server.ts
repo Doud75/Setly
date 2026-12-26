@@ -1,7 +1,10 @@
-import { fail, redirect } from '@sveltejs/kit';
+import { fail, redirect, type Cookies } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
-import type { ApiToken, CreatedApiToken, LoginMethods } from '$lib/types';
+import type { ApiToken, CreatedApiToken, EmailStatus, LoginMethods } from '$lib/types';
+import { requireCurrentSession, withCurrentSession } from '$lib/server/currentSession';
 import { isGoogleEnabled } from '$lib/server/google';
+import { clearSessionCookies, setSessionCookies, type SessionResponse } from '$lib/server/session';
+import { validateEmail } from '$lib/validation';
 
 const EXPIRATIONS: Record<string, number | null> = { '30': 30, '90': 90, '365': 365, never: null };
 
@@ -16,16 +19,75 @@ async function loadOrNull<T>(fetch: typeof globalThis.fetch, path: string): Prom
     return null;
 }
 
-export const load: PageServerLoad = async ({ fetch }) => {
-    const [apiTokens, loginMethods] = await Promise.all([
-        loadOrNull<ApiToken[]>(fetch, '/api/user/api-tokens'),
-        loadOrNull<LoginMethods>(fetch, '/api/user/identities')
-    ]);
-    return { apiTokens, loginMethods, googleEnabled: isGoogleEnabled() };
+/**
+ * Le backend a fermé toutes les sessions du compte. Installe celle qu'il a ouverte pour ce
+ * navigateur ; sans elle, le mot de passe a bien changé mais il faut se reconnecter.
+ */
+async function finishPasswordChange(response: Response, cookies: Cookies): Promise<never> {
+    const result: { session?: SessionResponse | null } | null = await response.json().catch(() => null);
+    if (!result?.session) {
+        clearSessionCookies(cookies);
+        throw redirect(303, '/login?password=changed');
+    }
+    setSessionCookies(cookies, result.session, cookies.get('active_band_id'));
+    throw redirect(303, '/');
+}
+
+type EmailCall = { path: string; method: string; body?: Record<string, unknown> };
+
+/** Appelle une route de l'email et retourne sa réponse, ou de quoi afficher l'échec. */
+async function callEmailApi(fetch: typeof globalThis.fetch, { path, method, body }: EmailCall) {
+    try {
+        const response = await fetch(path, {
+            method,
+            headers: { 'Content-Type': 'application/json' },
+            body: body && JSON.stringify(body)
+        });
+        if (response.status === 204) return { result: null };
+        const result = await response.json().catch(() => null);
+        if (response.ok) return { result };
+        return { failure: fail(response.status, { emailError: String(result?.error || EMAIL_ERROR) }) };
+    } catch (e) {
+        console.error('Failed to update the email:', e);
+        return { failure: fail(500, { emailError: EMAIL_ERROR }) };
+    }
+}
+
+const EMAIL_ERROR = "L'opération a échoué. Réessayez plus tard.";
+
+/**
+ * La demande est enregistrée même si l'envoi a échoué : la page propose alors de renvoyer.
+ * `sent` est aussi vrai quand l'adresse a déjà reçu trop d'emails, sans que l'API le dise.
+ */
+function emailRequested(result: { sent?: boolean } | null) {
+    return result?.sent
+        ? {
+              emailMessage:
+                  "Email envoyé. Ouvrez le lien reçu pour confirmer votre adresse. Si rien n'arrive d'ici " +
+                  "quelques minutes, vérifiez l'adresse et vos spams, puis réessayez demain : une même " +
+                  "adresse ne reçoit que quelques emails par jour."
+          }
+        : { emailError: "L'email n'a pas pu être envoyé. Vérifiez l'adresse, puis renvoyez-le." };
+}
+
+export const load: PageServerLoad = async ({ fetch, url, locals }) => {
+    // Une navigation côté client ne relance pas le layout, qui fait le même contrôle.
+    if (!locals.user) throw redirect(303, '/login');
+
+    // Le backend n'envoie `has_email` que si l'envoi d'emails est activé.
+    const emailEnabled = locals.user.has_email !== undefined;
+    const [apiTokens, loginMethods, emailStatus] = await withCurrentSession({ fetch, url }, (fetch) =>
+        Promise.all([
+            loadOrNull<ApiToken[]>(fetch, '/api/user/api-tokens'),
+            loadOrNull<LoginMethods>(fetch, '/api/user/identities'),
+            emailEnabled ? loadOrNull<EmailStatus>(fetch, '/api/user/email') : null
+        ])
+    );
+    return { apiTokens, loginMethods, emailStatus, emailEnabled, googleEnabled: isGoogleEnabled() };
 };
 
-export const actions: Actions = {
-    changePassword: async ({ request, fetch }) => {
+export const actions = requireCurrentSession({
+    changePassword: async ({ request, fetch, cookies }) => {
         const data = await request.formData();
         const currentPassword = data.get('current_password');
         const newPassword = data.get('new_password');
@@ -44,7 +106,8 @@ export const actions: Actions = {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
                 current_password: currentPassword,
-                new_password: newPassword
+                new_password: newPassword,
+                refresh_token: cookies.get('refresh_token')
             })
         });
 
@@ -56,11 +119,11 @@ export const actions: Actions = {
             return fail(response.status, { error: result.error || 'Une erreur est survenue.' });
         }
 
-        throw redirect(303, '/');
+        return finishPasswordChange(response, cookies);
     },
 
     // Compte créé avec Google. Le backend refuse si un mot de passe existe déjà.
-    setPassword: async ({ request, fetch }) => {
+    setPassword: async ({ request, fetch, cookies }) => {
         const data = await request.formData();
         const newPassword = data.get('new_password');
         const confirmPassword = data.get('confirm_password');
@@ -75,7 +138,7 @@ export const actions: Actions = {
         const response = await fetch('/api/user/password', {
             method: 'PUT',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ new_password: newPassword })
+            body: JSON.stringify({ new_password: newPassword, refresh_token: cookies.get('refresh_token') })
         });
 
         if (!response.ok) {
@@ -86,7 +149,7 @@ export const actions: Actions = {
             return fail(response.status, { error: result?.error || 'Une erreur est survenue.' });
         }
 
-        throw redirect(303, '/');
+        return finishPasswordChange(response, cookies);
     },
 
     unlinkGoogle: async ({ request, fetch }) => {
@@ -111,6 +174,35 @@ export const actions: Actions = {
             console.error('Failed to unlink Google:', e);
             return fail(500, { unlinkError: 'Impossible de délier Google.' });
         }
+    },
+
+    saveEmail: async ({ request, fetch }) => {
+        const data = await request.formData();
+        const email = String(data.get('email') ?? '').trim();
+        const validation = validateEmail(email);
+        if (!validation.success) return fail(400, { emailError: validation.error });
+
+        const { failure, result } = await callEmailApi(fetch, {
+            path: '/api/user/email',
+            method: 'PUT',
+            body: { email, current_password: data.get('current_password') ?? '' }
+        });
+        return failure ?? emailRequested(result);
+    },
+
+    resendEmail: async ({ fetch }) => {
+        const { failure, result } = await callEmailApi(fetch, { path: '/api/user/email/resend', method: 'POST' });
+        return failure ?? emailRequested(result);
+    },
+
+    removeEmail: async ({ request, fetch }) => {
+        const data = await request.formData();
+        const { failure } = await callEmailApi(fetch, {
+            path: '/api/user/email',
+            method: 'DELETE',
+            body: { current_password: data.get('current_password') ?? '' }
+        });
+        return failure ?? { emailMessage: 'Votre adresse email a été retirée.' };
     },
 
     createToken: async ({ request, fetch }) => {
@@ -171,4 +263,4 @@ export const actions: Actions = {
             return fail(500, { revokeError: 'Impossible de révoquer le token.' });
         }
     }
-};
+} satisfies Actions);
