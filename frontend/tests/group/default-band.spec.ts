@@ -28,7 +28,7 @@ async function login(page: Page, username: string, password: string) {
     await page.goto('/login');
     await page.getByLabel("Nom d'utilisateur").fill(username);
     await page.locator('#password').fill(password);
-    await page.getByRole('button', { name: 'Se connecter' }).click();
+    await page.getByRole('button', { name: 'Se connecter', exact: true }).click();
     await page.waitForURL('/');
 }
 

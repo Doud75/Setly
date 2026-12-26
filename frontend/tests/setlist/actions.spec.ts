@@ -4,7 +4,7 @@ async function login(page: Page, user: string, pass: string) {
     await page.goto('/login');
     await page.getByLabel("Nom d'utilisateur").fill(user);
     await page.locator('#password').fill(pass);
-    await page.getByRole('button', { name: 'Se connecter' }).click();
+    await page.getByRole('button', { name: 'Se connecter', exact: true }).click();
     await page.waitForURL('/');
 }
 

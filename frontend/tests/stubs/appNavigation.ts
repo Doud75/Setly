@@ -2,6 +2,7 @@
 import { onMount } from 'svelte';
 import { vi } from 'vitest';
 
+export const goto = vi.fn(async () => {});
 export const invalidateAll = vi.fn(async () => {});
 
 const callbacks = new Set<() => void>();

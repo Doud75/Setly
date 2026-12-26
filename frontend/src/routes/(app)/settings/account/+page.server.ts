@@ -1,6 +1,6 @@
 import { fail, redirect, type Cookies } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
-import type { ApiToken, CreatedApiToken, EmailStatus, LoginMethods } from '$lib/types';
+import type { ApiToken, CreatedApiToken, EmailStatus, LoginMethods, Passkey } from '$lib/types';
 import { requireCurrentSession, withCurrentSession } from '$lib/server/currentSession';
 import { isGoogleEnabled } from '$lib/server/google';
 import { clearSessionCookies, setSessionCookies, type SessionResponse } from '$lib/server/session';
@@ -17,6 +17,18 @@ async function loadOrNull<T>(fetch: typeof globalThis.fetch, path: string): Prom
         console.error(`Failed to load ${path}:`, e);
     }
     return null;
+}
+
+/** `enabled` est faux quand le backend n'a pas activé les passkeys : la route n'existe pas. */
+async function loadPasskeys(fetch: typeof globalThis.fetch): Promise<{ enabled: boolean; list: Passkey[] | null }> {
+    try {
+        const response = await fetch('/api/user/passkeys');
+        if (response.status === 404) return { enabled: false, list: null };
+        if (response.ok) return { enabled: true, list: await response.json() };
+    } catch (e) {
+        console.error('Failed to load the passkeys:', e);
+    }
+    return { enabled: true, list: null };
 }
 
 /**
@@ -46,14 +58,35 @@ async function callEmailApi(fetch: typeof globalThis.fetch, { path, method, body
         if (response.status === 204) return { result: null };
         const result = await response.json().catch(() => null);
         if (response.ok) return { result };
-        return { failure: fail(response.status, { emailError: String(result?.error || EMAIL_ERROR) }) };
+        return { failure: fail(response.status, { emailError: String(result?.error || ACTION_ERROR) }) };
     } catch (e) {
         console.error('Failed to update the email:', e);
-        return { failure: fail(500, { emailError: EMAIL_ERROR }) };
+        return { failure: fail(500, { emailError: ACTION_ERROR }) };
     }
 }
 
-const EMAIL_ERROR = "L'opération a échoué. Réessayez plus tard.";
+/** Modifie la passkey désignée par `passkey_id` et retourne de quoi afficher un échec. */
+async function callPasskeyApi(fetch: typeof globalThis.fetch, method: string, data: FormData, body: unknown) {
+    const id = Number(data.get('passkey_id'));
+    if (!Number.isInteger(id) || id <= 0) return fail(400, { passkeyError: 'Passkey invalide.' });
+    try {
+        const response = await fetch(`/api/user/passkeys/${id}`, {
+            method,
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body)
+        });
+        if (response.ok) return null;
+        const result = await response.json().catch(() => null);
+        // Déjà supprimée (autre onglet, par exemple) : le résultat voulu est atteint.
+        if (method === 'DELETE' && result?.code === 'NOT_FOUND') return null;
+        return fail(response.status, { passkeyError: String(result?.error || ACTION_ERROR) });
+    } catch (e) {
+        console.error('Failed to update a passkey:', e);
+        return fail(500, { passkeyError: ACTION_ERROR });
+    }
+}
+
+const ACTION_ERROR = "L'opération a échoué. Réessayez plus tard.";
 
 /**
  * La demande est enregistrée même si l'envoi a échoué : la page propose alors de renvoyer.
@@ -76,14 +109,23 @@ export const load: PageServerLoad = async ({ fetch, url, locals }) => {
 
     // Le backend n'envoie `has_email` que si l'envoi d'emails est activé.
     const emailEnabled = locals.user.has_email !== undefined;
-    const [apiTokens, loginMethods, emailStatus] = await withCurrentSession({ fetch, url }, (fetch) =>
+    const [apiTokens, loginMethods, emailStatus, passkeys] = await withCurrentSession({ fetch, url }, (fetch) =>
         Promise.all([
             loadOrNull<ApiToken[]>(fetch, '/api/user/api-tokens'),
             loadOrNull<LoginMethods>(fetch, '/api/user/identities'),
-            emailEnabled ? loadOrNull<EmailStatus>(fetch, '/api/user/email') : null
+            emailEnabled ? loadOrNull<EmailStatus>(fetch, '/api/user/email') : null,
+            loadPasskeys(fetch)
         ])
     );
-    return { apiTokens, loginMethods, emailStatus, emailEnabled, googleEnabled: isGoogleEnabled() };
+    return {
+        apiTokens,
+        loginMethods,
+        emailStatus,
+        emailEnabled,
+        googleEnabled: isGoogleEnabled(),
+        passkeyEnabled: passkeys.enabled,
+        passkeys: passkeys.list
+    };
 };
 
 export const actions = requireCurrentSession({
@@ -174,6 +216,25 @@ export const actions = requireCurrentSession({
             console.error('Failed to unlink Google:', e);
             return fail(500, { unlinkError: 'Impossible de délier Google.' });
         }
+    },
+
+    renamePasskey: async ({ request, fetch }) => {
+        const data = await request.formData();
+        const failure = await callPasskeyApi(fetch, 'PATCH', data, { name: String(data.get('name') ?? '') });
+        return failure ?? { passkeyMessage: 'La passkey est renommée.' };
+    },
+
+    deletePasskey: async ({ request, fetch }) => {
+        const data = await request.formData();
+        const failure = await callPasskeyApi(fetch, 'DELETE', data, {
+            current_password: data.get('current_password') ?? ''
+        });
+        return (
+            failure ?? {
+                passkeyMessage:
+                    'La passkey est supprimée de Setly. Les appareils déjà connectés le restent. Vous pouvez aussi la retirer de votre appareil, dans ses réglages de mots de passe.'
+            }
+        );
     },
 
     saveEmail: async ({ request, fetch }) => {

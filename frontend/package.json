@@ -48,6 +48,7 @@
 		"workbox-window": "^7.3.0"
 	},
 	"dependencies": {
+		"@simplewebauthn/browser": "14.2.0",
 		"jspdf": "^4.2.1",
 		"jwt-decode": "^4.0.0",
 		"svelte-dnd-action": "^0.9.65"

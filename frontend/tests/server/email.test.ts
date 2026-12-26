@@ -70,7 +70,8 @@ describe('activation', () => {
 		expect(await run(accountLoad, event)).toMatchObject({ emailEnabled: false, emailStatus: null });
 		expect(event.fetch.mock.calls.map(([path]) => path)).toEqual([
 			'/api/user/api-tokens',
-			'/api/user/identities'
+			'/api/user/identities',
+			'/api/user/passkeys'
 		]);
 	});
 });

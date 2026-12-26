@@ -40,6 +40,8 @@ type IdentityService struct {
 	Identities repository.UserIdentityRepository
 	Google     oauth.Provider
 	Redis      *redis.Client
+	// PasskeysEnabled : une passkey peut remplacer Google comme dernier moyen de connexion.
+	PasskeysEnabled bool
 }
 
 type OAuthStartResponse struct {
@@ -227,7 +229,7 @@ func (s IdentityService) UnlinkGoogle(ctx context.Context, userID int, payload P
 	if _, err := confirmPassword(ctx, s.Users.UserRepo, s.Redis, userID, payload.CurrentPassword); err != nil {
 		return err
 	}
-	return s.Identities.Unlink(ctx, userID, model.ProviderGoogle)
+	return s.Identities.Unlink(ctx, userID, model.ProviderGoogle, s.PasskeysEnabled)
 }
 
 func googleIdentity(subject, email string) model.ExternalIdentity {

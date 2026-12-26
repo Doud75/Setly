@@ -31,7 +31,7 @@ Ce projet est un monorepo qui combine un backend en Go avec un frontend moderne 
 *   **Backend** (`/backend`):
     *   **Langage** : [Go](https://go.dev/) (API REST native sans framework)
     *   **Base de données** : PostgreSQL
-    *   **Authentification** : JWT (JSON Web Tokens), connexion Google facultative (OpenID Connect)
+    *   **Authentification** : JWT (JSON Web Tokens), connexion Google (OpenID Connect) et passkeys (WebAuthn) facultatives
     *   **Migrations** : `golang-migrate`
 
 *   **Environnement** :
@@ -122,6 +122,24 @@ Avant d'activer l'envoi en production, le mainteneur doit :
 2.  **Configurer le DNS du domaine** d'envoi avec les enregistrements donnés par ce service : SPF, DKIM et DMARC. Sans eux, les emails finissent en spam ou sont refusés.
 3.  **Mettre à jour la politique de confidentialité** : adresse email facultative, utilisée seulement pour la récupération du compte et les avertissements de sécurité, transmise au service d'envoi, et supprimable depuis « Mon Compte ».
 
+#### Passkeys (facultatif)
+
+Les membres peuvent se connecter avec Face ID, Touch ID, leur empreinte ou le code de leur appareil. Sans les trois variables `WEBAUTHN_*`, l'interface n'en parle pas et tout le reste fonctionne.
+
+```bash
+WEBAUTHN_RP_ID=localhost
+WEBAUTHN_RP_ORIGINS=http://localhost:4000
+WEBAUTHN_RP_NAME=Setly
+```
+
+*   `WEBAUTHN_RP_ID` est le domaine seul, sans `https://` ni port : `votre-domaine` en production.
+*   `WEBAUTHN_RP_ORIGINS` est l'adresse publique du site, `https://votre-domaine` en production. S'il y en a plusieurs, séparez-les par des virgules. Toutes doivent être sur ce domaine ou un de ses sous-domaines, en HTTPS sauf sur `localhost`.
+*   `WEBAUTHN_RP_NAME` est le nom que l'appareil affiche.
+*   Redis est nécessaire à cette connexion. En production, ces variables vont dans le `.env` du serveur.
+*   Une valeur manquante ou invalide désactive les passkeys : le backend démarre normalement et l'indique dans une ligne `[passkey]`.
+
+> **`WEBAUTHN_RP_ID` est définitif.** Une passkey est liée à ce domaine : le changer rend inutilisables toutes celles déjà créées. Comme pour Google, désactiver les passkeys après coup bloque les comptes qui n'ont pas d'autre moyen de connexion.
+
 ### 2. Lancer l'environnement de développement
 
 Grâce au `Makefile`, lancer tous les services est un jeu d'enfant.
@@ -142,6 +160,8 @@ Les migrations de la base de données sont appliquées automatiquement au démar
 > ```bash
 > docker compose run --rm migrator sh -c '/go/bin/migrate -path db/migrations -database "$DATABASE_URL" force 14'
 > ```
+>
+> La migration 18 se comporte de même tant qu'il reste des comptes qui n'ont qu'une passkey : remplacez `14` par `18`. Sinon, son retour arrière supprime toutes les passkeys.
 
 ### Commandes `Makefile` utiles
 

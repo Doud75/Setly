@@ -27,7 +27,7 @@ test.describe('Service worker — redirection / → /login (déconnecté)', () =
         // passe affiche l'erreur, l'URL reste `/login` (pas de 405 POST /).
         await page.getByLabel("Nom d'utilisateur").fill('utilisateur_inexistant');
         await page.locator('#password').fill('mauvaisMotDePasse1!');
-        await page.getByRole('button', { name: 'Se connecter' }).click();
+        await page.getByRole('button', { name: 'Se connecter', exact: true }).click();
 
         await expect(page.getByText('Identifiant ou mot de passe incorrect.')).toBeVisible();
         await expect(page).toHaveURL(/\/login$/);

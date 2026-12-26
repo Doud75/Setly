@@ -102,15 +102,15 @@ func (mr *MockUserIdentityRepositoryMockRecorder) ListByUserID(ctx, userID any) 
 }
 
 // Unlink mocks base method.
-func (m *MockUserIdentityRepository) Unlink(ctx context.Context, userID int, provider string) error {
+func (m *MockUserIdentityRepository) Unlink(ctx context.Context, userID int, provider string, passkeysUsable bool) error {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "Unlink", ctx, userID, provider)
+	ret := m.ctrl.Call(m, "Unlink", ctx, userID, provider, passkeysUsable)
 	ret0, _ := ret[0].(error)
 	return ret0
 }
 
 // Unlink indicates an expected call of Unlink.
-func (mr *MockUserIdentityRepositoryMockRecorder) Unlink(ctx, userID, provider any) *gomock.Call {
+func (mr *MockUserIdentityRepositoryMockRecorder) Unlink(ctx, userID, provider, passkeysUsable any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Unlink", reflect.TypeOf((*MockUserIdentityRepository)(nil).Unlink), ctx, userID, provider)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Unlink", reflect.TypeOf((*MockUserIdentityRepository)(nil).Unlink), ctx, userID, provider, passkeysUsable)
 }

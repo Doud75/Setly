@@ -1,6 +1,6 @@
 # Collection Postman — API Setly
 
-`setly.postman_collection.json` couvre les **57 routes** exposées par `backend/main.go`
+`setly.postman_collection.json` couvre les **64 routes** exposées par `backend/main.go`
 (collection Postman v2.1, importable aussi dans Insomnia, Bruno ou Hoppscotch).
 
 ## Importer
@@ -22,8 +22,7 @@ Aucun fichier d'environnement n'est nécessaire : les variables vivent dans la c
    Sur une base vierge, lancer **Auth → Inscription** à la place.
 4. Les dossiers se parcourent de haut en bas : chaque requête de création enregistre l'id
    qu'elle retourne (`songId`, `setlistId`, `itemId`, `interludeId`, `inviteToken`,
-   `apiTokenId`, `memberInvitationId`), donc la
-   requête suivante trouve toujours une ressource à manipuler.
+   `apiTokenId`, `memberInvitationId`, `passkeyId`), donc la requête suivante trouve toujours une ressource à manipuler.
 
 ## Ne rien commiter de sensible
 
@@ -45,7 +44,7 @@ Deux réflexes pour que ça le reste :
 
 - **Auth** : `Bearer {{token}}` est défini au niveau de la collection et hérité partout ;
   les routes publiques (`signup`, `login`, `refresh`, `GET /api/invitations/{token}`,
-  `health`, `features`, `auth/google/*`, `auth/email/confirm`) le désactivent individuellement.
+  `health`, `features`, `auth/google/*`, `auth/passkey/*`, `auth/email/confirm`) le désactivent individuellement.
 - **Groupe actif** : la plupart des routes passent par `middleware.JWTAuth`, qui exige
   l'en-tête **`X-Band-ID`**. Sans lui : `400 En-tête X-Band-ID manquant.` Les routes du
   dossier *Utilisateur* passent par `JWTAuthUserOnly` et s'en dispensent.
@@ -57,8 +56,10 @@ Deux réflexes pour que ça le reste :
   viennent d'un passage réel par Google : sans lui, elles ne se testent que sur leurs erreurs.
 - **Email** : ces routes répondent `404` sans les variables `SMTP_*` et `ORIGIN`. Le token vient de l'email
   reçu, après le `#` du lien. `GET /api/features` dit si elles sont activées.
-- **Rate limiting** : `POST /api/auth/login`, `/api/auth/signup`, `/api/auth/google/*` et
-  `/api/auth/email/confirm` sont limités quand `RATE_LIMIT_ENABLED` est actif. Les envois d'emails ont leurs
+- **Passkeys** : ces routes répondent `404` sans les variables `WEBAUTHN_*`. Le champ `credential` est signé
+  par un appareil : sans lui, les routes `finish` ne se testent que sur leurs erreurs.
+- **Rate limiting** : `POST /api/auth/login`, `/api/auth/signup`, `/api/auth/google/*`, `/api/auth/passkey/*`
+  et `/api/auth/email/confirm` sont limités quand `RATE_LIMIT_ENABLED` est actif. Les envois d'emails ont leurs
   propres limites, toujours actives.
 
 ⚠️ La collection attaque le backend **en direct** sur le port 8089. Le frontend, lui, passe

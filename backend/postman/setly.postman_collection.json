@@ -358,6 +358,68 @@
             }
           },
           "response": []
+        },
+        {
+          "name": "Passkey : départ",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/passkey/begin",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "passkey",
+                "begin"
+              ]
+            },
+            "description": "Retourne `token` et `options` (WebAuthn), valables 5 minutes et une seule fois. `404` si les passkeys ne sont pas configurées.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Passkey : connexion",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/passkey/finish",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "passkey",
+                "finish"
+              ]
+            },
+            "description": "Même réponse que la connexion. `credential` est la réponse de l'appareil. Tout refus répond `401` avec le code `PASSKEY_LOGIN_FAILED`. `404` si les passkeys ne sont pas configurées.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"token\": \"\",\n  \"credential\": {}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
         }
       ]
     },
@@ -804,6 +866,180 @@
               ]
             },
             "description": "`204`. Supprime l'adresse confirmée et la demande en attente. Le mot de passe actuel est exigé si le compte en a un : `401` s'il est faux, `429` après 5 échecs en 15 minutes. `404` si l'envoi d'emails n'est pas configuré.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"current_password\": \"{{password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Passkey : départ d'un ajout",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/user/passkeys/register/begin",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "user",
+                "passkeys",
+                "register",
+                "begin"
+              ]
+            },
+            "description": "Retourne `token` et `options` (WebAuthn), valables 5 minutes, une seule fois et pour ce compte. Le mot de passe actuel est exigé si le compte en a un : `401` s'il est faux, `429` après 5 échecs en 15 minutes. `409` à partir de 10 passkeys. `404` si les passkeys ne sont pas configurées.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Mon téléphone\",\n  \"current_password\": \"{{password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Passkey : ajouter",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/user/passkeys/register/finish",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "user",
+                "passkeys",
+                "register",
+                "finish"
+              ]
+            },
+            "description": "`201` avec la passkey. `400` si la demande a expiré, a déjà servi ou vient d'un autre compte, `409` si la passkey est déjà enregistrée. `404` si les passkeys ne sont pas configurées.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"token\": \"\",\n  \"credential\": {}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Lister mes passkeys",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const [passkey] = pm.response.json();",
+                  "if (passkey) pm.collectionVariables.set('passkeyId', passkey.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/user/passkeys",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "user",
+                "passkeys"
+              ]
+            },
+            "description": "Retourne `id`, `name`, `created_at` et `last_used_at`. `404` si les passkeys ne sont pas configurées."
+          },
+          "response": []
+        },
+        {
+          "name": "Renommer une passkey",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/user/passkeys/{{passkeyId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "user",
+                "passkeys",
+                "{{passkeyId}}"
+              ]
+            },
+            "description": "`204`. `404` si elle n'existe pas ou appartient à un autre compte.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Mon ordinateur\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Supprimer une passkey",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/user/passkeys/{{passkeyId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "user",
+                "passkeys",
+                "{{passkeyId}}"
+              ]
+            },
+            "description": "`204`. `409` si c'est le dernier moyen de connexion du compte, `404` si elle n'existe pas ou appartient à un autre compte. Le mot de passe actuel est exigé si le compte en a un : `401` s'il est faux, `429` après 5 échecs en 15 minutes.",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"current_password\": \"{{password}}\"\n}",
@@ -2063,7 +2299,7 @@
                 "features"
               ]
             },
-            "description": "`email` : vrai si l'envoi d'emails est configuré et valide.",
+            "description": "`email` : vrai si l'envoi d'emails est configuré et valide. `passkey` : de même pour les passkeys.",
             "auth": {
               "type": "noauth"
             }
@@ -2141,6 +2377,11 @@
     },
     {
       "key": "memberInvitationId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "passkeyId",
       "value": "",
       "type": "string"
     }

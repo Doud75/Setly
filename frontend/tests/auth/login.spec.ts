@@ -9,7 +9,7 @@ test.describe('Login Page', () => {
         await page.getByLabel("Nom d'utilisateur").fill('utilisateur_inexistant');
         await page.locator('#password').fill('mauvaisMotDePasse1!');
 
-        await page.getByRole('button', { name: 'Se connecter' }).click();
+        await page.getByRole('button', { name: 'Se connecter', exact: true }).click();
 
         await expect(
             page.getByText('Identifiant ou mot de passe incorrect.')
@@ -20,7 +20,7 @@ test.describe('Login Page', () => {
         await page.getByLabel("Nom d'utilisateur").fill('testuser');
         await page.locator('#password').fill('WrongPassword9!');
 
-        await page.getByRole('button', { name: 'Se connecter' }).click();
+        await page.getByRole('button', { name: 'Se connecter', exact: true }).click();
 
         await expect(
             page.getByText('Identifiant ou mot de passe incorrect.')
@@ -31,7 +31,7 @@ test.describe('Login Page', () => {
         await page.getByLabel("Nom d'utilisateur").fill('testuser');
         await page.locator('#password').fill('password123');
 
-        await page.getByRole('button', { name: 'Se connecter' }).click();
+        await page.getByRole('button', { name: 'Se connecter', exact: true }).click();
 
         await page.waitForURL('/');
     });

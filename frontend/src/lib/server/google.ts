@@ -1,6 +1,6 @@
 import { env } from '$env/dynamic/private';
-import type { Cookies } from '@sveltejs/kit';
 import type { GoogleResult } from '$lib/googleMessages';
+import { jsonCookie } from '$lib/server/jsonCookie';
 
 // Volontairement plus long que les 10 minutes côté serveur, seules à compter pour la
 // sécurité : après une expiration, on sait encore où renvoyer l'utilisateur.
@@ -29,32 +29,12 @@ export function isGoogleEnabled(): boolean {
 	return Boolean(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET && env.GOOGLE_REDIRECT_URL);
 }
 
-function jsonCookie<T>(name: string, path: string) {
-	return {
-		set(cookies: Cookies, value: T) {
-			cookies.set(name, JSON.stringify(value), {
-				path,
-				httpOnly: true,
-				secure: process.env.NODE_ENV === 'production',
-				sameSite: 'lax',
-				maxAge: MAX_AGE
-			});
-		},
-		get(cookies: Cookies): T | null {
-			try {
-				return JSON.parse(cookies.get(name) ?? 'null');
-			} catch {
-				return null;
-			}
-		},
-		delete(cookies: Cookies) {
-			cookies.delete(name, { path });
-		}
-	};
-}
-
-export const pendingGoogle = jsonCookie<PendingGoogle>('google_oauth', '/auth/google');
-export const pendingSignup = jsonCookie<PendingSignup>('google_signup', '/signup/google');
+export const pendingGoogle = jsonCookie<PendingGoogle>('google_oauth', '/auth/google', MAX_AGE);
+export const pendingSignup = jsonCookie<PendingSignup>(
+	'google_signup',
+	'/signup/google',
+	MAX_AGE
+);
 
 export function withGoogleResult(path: string, result: GoogleResult, redirectTo = '/'): string {
 	const params = new URLSearchParams({ google: result });

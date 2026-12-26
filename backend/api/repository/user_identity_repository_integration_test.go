@@ -65,10 +65,10 @@ func TestUserIdentityRepository(t *testing.T) {
 	}
 
 	// Le compte a un mot de passe : la déliaison est permise.
-	if err := repo.Unlink(ctx, owner, "google"); err != nil {
+	if err := repo.Unlink(ctx, owner, "google", false); err != nil {
 		t.Errorf("déliaison: %v", err)
 	}
-	if err := repo.Unlink(ctx, owner, "google"); !errors.Is(err, repository.ErrIdentityNotFound) {
+	if err := repo.Unlink(ctx, owner, "google", false); !errors.Is(err, repository.ErrIdentityNotFound) {
 		t.Errorf("double déliaison: %v", err)
 	}
 	if list, err := repo.ListByUserID(ctx, owner); err != nil || list == nil || len(list) != 0 {
@@ -116,7 +116,7 @@ func TestUserIdentityRepository_AccountWithoutPassword(t *testing.T) {
 	errs := make([]error, 2)
 	var wg sync.WaitGroup
 	for i, provider := range []string{"google", "autre"} {
-		wg.Go(func() { errs[i] = repo.Unlink(ctx, user.ID, provider) })
+		wg.Go(func() { errs[i] = repo.Unlink(ctx, user.ID, provider, false) })
 	}
 	wg.Wait()
 	if (errs[0] == nil) == (errs[1] == nil) || !errors.Is(errors.Join(errs...), repository.ErrLastLoginMethod) {

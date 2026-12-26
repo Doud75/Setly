@@ -5,14 +5,16 @@
     import { navigating } from '$app/stores';
     import { page } from '$app/state';
     import GoogleButton from '$lib/components/account/GoogleButton.svelte';
+    import PasskeyLoginButton from '$lib/components/account/PasskeyLoginButton.svelte';
     import { googleMessage } from '$lib/googleMessages';
+    import { requestPasskeyPrompt } from '$lib/passkeyPrompt';
 
     type ActionData = {
         error?: string;
         code?: string;
     } | null;
 
-    let { form, data }: { form: ActionData; data: { redirectTo?: string; googleEnabled: boolean } } = $props();
+    let { form, data }: { form: ActionData; data: { redirectTo?: string; googleEnabled: boolean; passkeyEnabled: boolean } } = $props();
 
     const errorMessages: Record<string, string> = {
         INVALID_CREDENTIALS: 'Identifiant ou mot de passe incorrect.',
@@ -46,12 +48,25 @@
         </p>
     {/if}
 
-    <form method="POST" use:enhance class="space-y-6">
+    <form
+        method="POST"
+        class="space-y-6"
+        use:enhance={() => async ({ result, update }) => {
+            if (result.type === 'redirect' && data.passkeyEnabled) requestPasskeyPrompt();
+            await update();
+        }}
+    >
         {#if data.redirectTo}
             <input type="hidden" name="redirectTo" value={data.redirectTo} />
         {/if}
-        <Input label="Nom d'utilisateur" id="username" name="username" required />
-        <Input label="Mot de passe" id="password" name="password" type="password" required togglePasswordVisibility={true}/>
+        <Input
+            label="Nom d'utilisateur"
+            id="username"
+            name="username"
+            autocomplete={data.passkeyEnabled ? 'username webauthn' : 'username'}
+            required
+        />
+        <Input label="Mot de passe" id="password" name="password" type="password" autocomplete="current-password" required togglePasswordVisibility={true}/>
 
         {#if errorMessage}
             <p class="rounded-md bg-red-50 p-3 text-center text-sm font-medium text-red-600 dark:bg-red-900/20 dark:text-red-400">
@@ -67,6 +82,10 @@
             {/if}
         </Button>
     </form>
+
+    {#if data.passkeyEnabled}
+        <PasskeyLoginButton redirectTo={data.redirectTo} />
+    {/if}
 
     {#if data.googleEnabled}
         <GoogleButton redirectTo={data.redirectTo} />

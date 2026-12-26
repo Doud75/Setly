@@ -460,7 +460,7 @@ func TestIdentityService_PasswordConfirmation(t *testing.T) {
 
 			t.Run("essais limités", func(t *testing.T) {
 				f := newFixture(t)
-				f.identities.EXPECT().Unlink(ctx, 1, "google").Return(nil).AnyTimes()
+				f.identities.EXPECT().Unlink(ctx, 1, "google", false).Return(nil).AnyTimes()
 				for range 4 {
 					action(f, wrong)
 				}
@@ -501,9 +501,21 @@ func TestIdentityService_PasswordConfirmation(t *testing.T) {
 		if _, err := f.StartGoogleLink(ctx, 1, noPassword); err != nil {
 			t.Errorf("liaison: %v", err)
 		}
-		f.identities.EXPECT().Unlink(ctx, 1, "google").Return(repository.ErrLastLoginMethod)
+		f.identities.EXPECT().Unlink(ctx, 1, "google", false).Return(repository.ErrLastLoginMethod)
 		if err := f.UnlinkGoogle(ctx, 1, noPassword); !errors.Is(err, repository.ErrLastLoginMethod) {
 			t.Errorf("déliaison: %v", err)
 		}
 	})
+}
+
+func TestIdentityService_UnlinkCountsPasskeysOnlyWhenEnabled(t *testing.T) {
+	for _, enabled := range []bool{true, false} {
+		f := newIdentityFixture(t)
+		f.PasskeysEnabled = enabled
+		f.users.EXPECT().FindUserByID(gomock.Any(), 1).Return(model.User{ID: 1}, nil)
+		f.identities.EXPECT().Unlink(gomock.Any(), 1, "google", enabled).Return(nil)
+		if err := f.UnlinkGoogle(context.Background(), 1, noPassword); err != nil {
+			t.Errorf("passkeys %v: %v", enabled, err)
+		}
+	}
 }

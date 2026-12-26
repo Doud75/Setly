@@ -4,7 +4,7 @@ async function login(page: Page, user: string, pass: string) {
     await page.goto('/login');
     await page.getByLabel("Nom d'utilisateur").fill(user);
     await page.locator('#password').fill(pass);
-    await page.getByRole('button', { name: 'Se connecter' }).click();
+    await page.getByRole('button', { name: 'Se connecter', exact: true }).click();
     await page.waitForURL('/');
 }
 
@@ -56,11 +56,11 @@ test.describe.serial('Settings - Account Page', () => {
 
         await page.getByLabel("Nom d'utilisateur").fill(userForTest);
         await page.locator('#password').fill('password123');
-        await page.getByRole('button', { name: 'Se connecter' }).click();
+        await page.getByRole('button', { name: 'Se connecter', exact: true }).click();
         await expect(page.getByText('Identifiant ou mot de passe incorrect.')).toBeVisible();
 
         await page.locator('#password').fill(newPassword);
-        await page.getByRole('button', { name: 'Se connecter' }).click();
+        await page.getByRole('button', { name: 'Se connecter', exact: true }).click();
         await page.waitForURL('/');
         await expect(page.getByRole('heading', { name: 'The Testers' })).toBeVisible();
     });
@@ -251,7 +251,7 @@ test.describe('Settings - Account Page (other devices)', () => {
         await expect(page.getByText('Votre mot de passe a été modifié.')).toBeVisible();
         await page.getByLabel("Nom d'utilisateur").fill(username);
         await page.locator('#password').fill(newPassword);
-        await page.getByRole('button', { name: 'Se connecter' }).click();
+        await page.getByRole('button', { name: 'Se connecter', exact: true }).click();
         await page.waitForURL('/dashboard');
     });
 });

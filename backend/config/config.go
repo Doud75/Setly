@@ -23,6 +23,11 @@ type Config struct {
 	SMTPFrom     string
 	// PublicURL est l'adresse du site (ORIGIN, comme le frontend), pour les liens des emails.
 	PublicURL string
+
+	WebAuthnRPID string
+	// WebAuthnRPOrigins : adresses du site, séparées par des virgules.
+	WebAuthnRPOrigins string
+	WebAuthnRPName    string
 }
 
 // GoogleEnabled indique si la connexion Google est configurée. Une configuration
@@ -36,6 +41,12 @@ func (c Config) GoogleEnabled() bool {
 func (c Config) EmailEnabled() bool {
 	return c.SMTPHost != "" && c.SMTPPort != "" && c.SMTPUsername != "" && c.SMTPPassword != "" &&
 		c.SMTPFrom != "" && c.PublicURL != ""
+}
+
+// PasskeyEnabled indique si les passkeys sont configurées. Une configuration remplie peut
+// encore être invalide : voir newPasskeyService.
+func (c Config) PasskeyEnabled() bool {
+	return c.WebAuthnRPID != "" && c.WebAuthnRPOrigins != "" && c.WebAuthnRPName != ""
 }
 
 func Load() Config {
@@ -76,5 +87,9 @@ func Load() Config {
 		SMTPPassword: os.Getenv("SMTP_PASSWORD"),
 		SMTPFrom:     os.Getenv("SMTP_FROM"),
 		PublicURL:    os.Getenv("ORIGIN"),
+
+		WebAuthnRPID:      os.Getenv("WEBAUTHN_RP_ID"),
+		WebAuthnRPOrigins: os.Getenv("WEBAUTHN_RP_ORIGINS"),
+		WebAuthnRPName:    os.Getenv("WEBAUTHN_RP_NAME"),
 	}
 }

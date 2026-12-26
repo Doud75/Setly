@@ -12,6 +12,12 @@ Les catégories utilisées sont : `Ajouté`, `Modifié`, `Déprécié`, `Retiré
 
 ## [Non publié]
 
+### Ajouté
+
+- Connexion par passkey : se connecter avec Face ID, Touch ID ou son empreinte, sans mot de passe. Les passkeys
+  s'ajoutent, se renomment et se suppriment depuis « Mon Compte ». Désactivée tant que les variables
+  `WEBAUTHN_*` ne sont pas renseignées ([#131](https://github.com/Doud75/Setly/issues/131)).
+
 ## [0.4.0] - 2026-12-26
 
 ### Ajouté

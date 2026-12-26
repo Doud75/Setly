@@ -132,6 +132,33 @@ func LastLoginMethod() *AppError {
 	return NewUserError(ErrLastLoginMethod, "Définissez un mot de passe avant de délier Google : c'est votre seul moyen de connexion.", http.StatusConflict)
 }
 
+// LastPasskey : même refus que LastLoginMethod, pour une passkey.
+func LastPasskey() *AppError {
+	return NewUserError(ErrLastLoginMethod, "Définissez un mot de passe ou ajoutez une autre passkey avant de supprimer celle-ci : c'est votre seul moyen de connexion.", http.StatusConflict)
+}
+
+// PasskeyLoginFailed est la seule réponse à une connexion refusée, quelle qu'en soit la
+// raison : elle ne dit pas si le compte ou la passkey existe.
+func PasskeyLoginFailed() *AppError {
+	return NewUserError(ErrPasskeyLoginFailed, "La connexion par passkey a échoué. Réessayez ou utilisez votre mot de passe.", http.StatusUnauthorized)
+}
+
+func InvalidPasskeyChallenge() *AppError {
+	return NewUserError(ErrInvalidPasskeyChallenge, "Cette demande a expiré ou a déjà été utilisée. Recommencez l'ajout.", http.StatusBadRequest)
+}
+
+func PasskeyRefused() *AppError {
+	return NewUserError(ErrPasskeyRefused, "Cette passkey n'a pas pu être vérifiée. Recommencez l'ajout.", http.StatusBadRequest)
+}
+
+func PasskeyTaken() *AppError {
+	return NewUserError(ErrPasskeyTaken, "Cette passkey est déjà enregistrée. Utilisez un autre appareil ou un autre gestionnaire de mots de passe.", http.StatusConflict)
+}
+
+func TooManyPasskeys() *AppError {
+	return NewUserError(ErrTooManyPasskeys, "Vous avez déjà le nombre maximal de passkeys. Supprimez-en une avant d'en ajouter une autre.", http.StatusConflict)
+}
+
 func TooManyEmails() *AppError {
 	return NewUserError(ErrRateLimited, "Trop d'emails de confirmation demandés. Réessayez plus tard.", http.StatusTooManyRequests)
 }
@@ -178,4 +205,10 @@ const (
 	ErrLastLoginMethod       = "LAST_LOGIN_METHOD"
 	ErrInvalidEmailToken     = "INVALID_EMAIL_TOKEN"
 	ErrEmailTaken            = "EMAIL_TAKEN"
+
+	ErrPasskeyLoginFailed      = "PASSKEY_LOGIN_FAILED"
+	ErrInvalidPasskeyChallenge = "INVALID_PASSKEY_CHALLENGE"
+	ErrPasskeyRefused          = "PASSKEY_REFUSED"
+	ErrPasskeyTaken            = "PASSKEY_TAKEN"
+	ErrTooManyPasskeys         = "TOO_MANY_PASSKEYS"
 )

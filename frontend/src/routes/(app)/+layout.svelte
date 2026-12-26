@@ -5,7 +5,7 @@
     import type { PageData } from './$types';
     import type {Snippet} from "svelte";
     import ProfileDropdown from "$lib/components/ui/ProfileDropdown.svelte";
-    import EmailPrompt from '$lib/components/account/EmailPrompt.svelte';
+    import AccountPrompt from '$lib/components/account/AccountPrompt.svelte';
     import Toast from '$lib/components/ui/Toast.svelte';
 
     let { children, data }: { children: Snippet; data: PageData } = $props();
@@ -102,9 +102,7 @@
         </nav>
     </header>
 
-    {#if data.user?.has_email === false}
-        <EmailPrompt />
-    {/if}
+    <AccountPrompt missingEmail={data.user?.has_email === false} />
 
     <main
             class="py-10"
