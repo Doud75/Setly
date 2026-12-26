@@ -6,9 +6,10 @@ const MESSAGES = {
 	rate: 'Trop de tentatives. Réessayez plus tard.',
 	expired: 'Votre inscription a expiré. Reconnectez-vous avec Google.',
 	exists: 'Un compte Setly existe déjà pour ce compte Google. Connectez-vous avec Google.',
-	session: "Votre session a expiré : Google n'a pas été lié. Reconnectez-vous.",
-	account: "Google n'a pas été lié : la demande venait d'un autre compte.",
+	session: "Votre session a expiré : rien n'a été modifié. Reconnectez-vous, puis recommencez.",
+	account: "Rien n'a été modifié : la demande venait d'un autre compte Setly.",
 	password: "Le mot de passe actuel est incorrect : Google n'a pas été lié.",
+	other: "Ce n'est pas le compte Google lié à votre compte Setly. Réessayez avec le bon compte.",
 	taken: 'Ce compte Google est déjà lié à un autre compte Setly.',
 	already: 'Un compte Google est déjà lié à votre compte.',
 	linked: 'Votre compte Google est lié.'

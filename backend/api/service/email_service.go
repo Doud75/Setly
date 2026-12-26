@@ -70,7 +70,7 @@ type EmailRequester struct {
 
 type EmailPayload struct {
 	Email string `json:"email"`
-	PasswordConfirmationPayload
+	AccountConfirmationPayload
 }
 
 type ConfirmEmailPayload struct {
@@ -105,7 +105,7 @@ func (s *EmailService) Request(ctx context.Context, by EmailRequester, payload E
 	if err := ValidateEmail(email); err != nil {
 		return EmailRequestResponse{}, err
 	}
-	user, err := confirmPassword(ctx, s.Users, s.Redis, by.UserID, payload.CurrentPassword)
+	user, err := confirmAccount(ctx, s.Users, s.Redis, by.UserID, ActionChangeEmail, payload.AccountConfirmationPayload)
 	if err != nil {
 		return EmailRequestResponse{}, err
 	}

@@ -26,7 +26,9 @@ func mapIdentityError(err error, operation string) error {
 	case errors.Is(err, service.ErrInvalidOAuthState):
 		return apierror.InvalidOAuthState()
 	case errors.Is(err, service.ErrOAuthAccountMismatch):
-		return apierror.Forbidden("La liaison a été demandée par un autre compte.")
+		return apierror.Forbidden("Cette demande vient d'un autre compte.")
+	case errors.Is(err, service.ErrOtherGoogleAccount):
+		return apierror.OtherGoogleAccount()
 	case errors.Is(err, service.ErrTooManyAttempts):
 		return apierror.TooManyPasswordAttempts()
 	case errors.Is(err, service.ErrInvalidSignupToken):
@@ -132,6 +134,41 @@ func (h IdentityHandler) LinkGoogle(w http.ResponseWriter, r *http.Request) erro
 		return mapIdentityError(err, "liaison du compte Google")
 	}
 	RespondNoContent(w)
+	return nil
+}
+
+func (h IdentityHandler) StartGoogleConfirmation(w http.ResponseWriter, r *http.Request) error {
+	userID, err := GetUserID(r)
+	if err != nil {
+		return err
+	}
+	payload, err := DecodeJSON[service.StartGoogleConfirmationPayload](r)
+	if err != nil {
+		return err
+	}
+	response, err := h.IdentityService.StartGoogleConfirmation(r.Context(), userID, payload)
+	if err != nil {
+		return mapIdentityError(err, "départ vers Google")
+	}
+	RespondCreated(w, response)
+	return nil
+}
+
+func (h IdentityHandler) ConfirmWithGoogle(w http.ResponseWriter, r *http.Request) error {
+	userID, err := GetUserID(r)
+	if err != nil {
+		return err
+	}
+	payload, err := DecodeJSON[service.OAuthCallbackPayload](r)
+	if err != nil {
+		return err
+	}
+	confirmation, err := h.IdentityService.ConfirmWithGoogle(r.Context(), userID, payload)
+	if err != nil {
+		return mapIdentityError(err, "confirmation avec Google")
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	RespondCreated(w, confirmation)
 	return nil
 }
 

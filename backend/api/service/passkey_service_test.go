@@ -154,6 +154,16 @@ func newPasskeyFixture(t *testing.T) *passkeyFixture {
 	return f
 }
 
+// confirmed remplace le passage par Google d'un compte sans mot de passe.
+func (f *passkeyFixture) confirmed(t *testing.T, userID int, name string) BeginPasskeyPayload {
+	t.Helper()
+	token, err := storeGoogleConfirmation(context.Background(), f.Redis, googleConfirmation{UserID: userID, Action: ActionAddPasskey})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return BeginPasskeyPayload{Name: name, AccountConfirmationPayload: AccountConfirmationPayload{GoogleConfirmation: token}}
+}
+
 // account déclare un compte sans mot de passe.
 func (f *passkeyFixture) account(id int) {
 	f.users.EXPECT().FindUserByID(gomock.Any(), id).Return(model.User{ID: id, Username: fmt.Sprintf("compte%d", id)}, nil).AnyTimes()
@@ -161,7 +171,7 @@ func (f *passkeyFixture) account(id int) {
 
 func (f *passkeyFixture) begin(t *testing.T, userID int, name string) *PasskeyRequest {
 	t.Helper()
-	request, err := f.BeginRegistration(context.Background(), userID, BeginPasskeyPayload{Name: name})
+	request, err := f.BeginRegistration(context.Background(), userID, f.confirmed(t, userID, name))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -284,7 +294,7 @@ func TestPasskeyService_WrongPasswordCreatesNoChallenge(t *testing.T) {
 	// Le même compteur pour l'ajout et la suppression.
 	for i := range 5 {
 		if i%2 == 0 {
-			_, err = f.BeginRegistration(context.Background(), 1, BeginPasskeyPayload{PasswordConfirmationPayload: wrong})
+			_, err = f.BeginRegistration(context.Background(), 1, BeginPasskeyPayload{AccountConfirmationPayload: AccountConfirmationPayload{PasswordConfirmationPayload: wrong}})
 		} else {
 			err = f.Delete(context.Background(), 1, 1, time.Now(), wrong)
 		}
@@ -292,7 +302,7 @@ func TestPasskeyService_WrongPasswordCreatesNoChallenge(t *testing.T) {
 			t.Fatalf("essai %d: %v", i+1, err)
 		}
 	}
-	right := BeginPasskeyPayload{PasswordConfirmationPayload: PasswordConfirmationPayload{CurrentPassword: "Password123!"}}
+	right := BeginPasskeyPayload{AccountConfirmationPayload: AccountConfirmationPayload{PasswordConfirmationPayload: PasswordConfirmationPayload{CurrentPassword: "Password123!"}}}
 	if _, err := f.BeginRegistration(context.Background(), 1, right); !errors.Is(err, ErrTooManyAttempts) {
 		t.Errorf("après 5 essais: %v", err)
 	}
@@ -610,8 +620,9 @@ func TestPasskeyService_FailuresAreNotRefusals(t *testing.T) {
 	t.Run("Redis indisponible", func(t *testing.T) {
 		f := newPasskeyFixture(t)
 		f.account(1)
+		confirmed := f.confirmed(t, 1, "")
 		f.redis.Close()
-		_, beginAdd := f.BeginRegistration(ctx, 1, BeginPasskeyPayload{})
+		_, beginAdd := f.BeginRegistration(ctx, 1, confirmed)
 		_, finishAdd := f.FinishRegistration(ctx, 1, time.Now(), PasskeyResponsePayload{Token: "x"})
 		_, beginLogin := f.BeginLogin(ctx)
 		_, finishLogin := f.FinishLogin(ctx, PasskeyResponsePayload{Token: "x"})
@@ -660,7 +671,7 @@ func TestPasskeyService_AtMostTenPasskeys(t *testing.T) {
 	if _, err := f.FinishRegistration(context.Background(), 1, time.Now(), payload); !errors.Is(err, repository.ErrTooManyPasskeys) {
 		t.Errorf("onzième passkey: %v", err)
 	}
-	if _, err := f.BeginRegistration(context.Background(), 1, BeginPasskeyPayload{}); !errors.Is(err, repository.ErrTooManyPasskeys) {
+	if _, err := f.BeginRegistration(context.Background(), 1, f.confirmed(t, 1, "")); !errors.Is(err, repository.ErrTooManyPasskeys) {
 		t.Errorf("demande d'une onzième passkey: %v", err)
 	}
 }

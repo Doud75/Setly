@@ -65,10 +65,10 @@ func TestUserIdentityRepository(t *testing.T) {
 	}
 
 	// Le compte a un mot de passe : la déliaison est permise.
-	if err := repo.Unlink(ctx, owner, "google", false); err != nil {
+	if err := repo.Unlink(ctx, owner, "google"); err != nil {
 		t.Errorf("déliaison: %v", err)
 	}
-	if err := repo.Unlink(ctx, owner, "google", false); !errors.Is(err, repository.ErrIdentityNotFound) {
+	if err := repo.Unlink(ctx, owner, "google"); !errors.Is(err, repository.ErrIdentityNotFound) {
 		t.Errorf("double déliaison: %v", err)
 	}
 	if list, err := repo.ListByUserID(ctx, owner); err != nil || list == nil || len(list) != 0 {
@@ -105,24 +105,17 @@ func TestUserIdentityRepository_AccountWithoutPassword(t *testing.T) {
 		}
 	}
 
-	// Refusée même avec des requêtes simultanées et une seconde identité : une seule
-	// des deux peut partir.
+	// Refusée même avec une seconde identité : Google confirme les actions de ce compte.
 	if err := repo.Link(ctx, user.ID, model.ExternalIdentity{Provider: "autre", ProviderUserID: prefix}, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	if list, err := repo.ListByUserID(ctx, user.ID); err != nil || len(list) != 2 || list[0].Email != nil || list[1].Email == nil {
 		t.Errorf("email absent ou présent = %+v, %v", list, err)
 	}
-	errs := make([]error, 2)
-	var wg sync.WaitGroup
-	for i, provider := range []string{"google", "autre"} {
-		wg.Go(func() { errs[i] = repo.Unlink(ctx, user.ID, provider, false) })
+	if err := repo.Unlink(ctx, user.ID, "google"); !errors.Is(err, repository.ErrLastLoginMethod) {
+		t.Errorf("déliaison sans mot de passe: %v", err)
 	}
-	wg.Wait()
-	if (errs[0] == nil) == (errs[1] == nil) || !errors.Is(errors.Join(errs...), repository.ErrLastLoginMethod) {
-		t.Errorf("déliaisons simultanées: %v", errs)
-	}
-	if list, err := repo.ListByUserID(ctx, user.ID); err != nil || len(list) != 1 {
+	if list, err := repo.ListByUserID(ctx, user.ID); err != nil || len(list) != 2 {
 		t.Errorf("identités restantes = %+v, %v", list, err)
 	}
 

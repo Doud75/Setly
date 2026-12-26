@@ -79,18 +79,60 @@ describe('page du compte', () => {
 		expect(text()).toContain('zoe@exemple.test');
 	});
 
-	it('sans mot de passe : propose de le définir et ne permet pas de délier', () => {
+	const data = (extra = {}) => ({
+		data: {
+			apiTokens: [],
+			loginMethods: { has_password: false, identities: [google] },
+			googleEnabled: true,
+			...extra
+		}
+	});
+
+	it('sans mot de passe : confirme avec Google avant de le définir, et ne permet pas de délier', () => {
 		account(false, [google]);
-		expect(fieldsOf('?/setPassword')).toEqual({ new_password: '', confirm_password: '' });
+		expect(fieldsOf('/auth/google')).toEqual({
+			mode: 'confirm',
+			from: '/settings/account',
+			action: 'password'
+		});
+		expect(fieldsOf('?/setPassword')).toBeNull();
 		expect(fieldsOf('?/changePassword')).toBeNull();
 		expect(fieldsOf('?/unlinkGoogle')).toBeNull();
 		expect(text()).toContain('Définir un mot de passe');
-		expect(text()).toContain("C'est votre seul moyen de connexion");
+		expect(text()).toContain("c'est Google qui confirme vos actions sensibles");
+	});
+
+	it('sans mot de passe : propose de le définir une fois confirmé', () => {
+		account(false, [google], data({ confirmedAction: 'password' }));
+		expect(fieldsOf('?/setPassword')).toEqual({ new_password: '', confirm_password: '' });
+		expect(fieldsOf('/auth/google')).toBeNull();
+	});
+
+	it('redemande de confirmer quand la confirmation est refusée', () => {
+		const form = { error: 'Confirmez.', confirmationNeeded: true };
+		account(false, [google], { ...data({ confirmedAction: 'password' }), form });
+		expect(fieldsOf('?/setPassword')).toBeNull();
+		expect(fieldsOf('/auth/google')).toMatchObject({ mode: 'confirm' });
+		expect(document.querySelector('#password [role="alert"]')?.textContent).toBe('Confirmez.');
+	});
+
+	it("montre l'échec d'une confirmation dans la section concernée", () => {
+		account(false, [google], {}, '/settings/account?google=other&action=password');
+		expect(document.querySelector('#password [role="alert"]')?.textContent).toContain("Ce n'est pas le compte Google");
+		expect(document.querySelector('#login-methods [role="status"]')?.textContent?.trim()).toBe('');
+	});
+
+	it('Google désactivé : explique pourquoi rien ne peut être confirmé', () => {
+		account(false, [google], data({ googleEnabled: false }));
+		expect(fieldsOf('/auth/google')).toBeNull();
+		expect(fieldsOf('?/setPassword')).toBeNull();
+		expect(text()).toContain('désactivée sur ce site');
 	});
 
 	it('sans mot de passe : ne le demande pas pour lier', () => {
 		account(false, []);
-		expect(fieldsOf('/auth/google')).toEqual({ mode: 'link', from: '/settings/account' });
+		const form = document.querySelector<HTMLFormElement>('#login-methods form[action="/auth/google"]');
+		expect(Object.fromEntries(new FormData(form!))).toEqual({ mode: 'link', from: '/settings/account' });
 	});
 
 	it.each([true, false])('annonce les effets du mot de passe (existant : %s)', (hasPassword) => {

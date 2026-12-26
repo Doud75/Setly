@@ -245,11 +245,12 @@ describe('Mon Compte', () => {
 	});
 	const google = { provider: 'google', email: 'zoe@exemple.test', created_at: '2026-12-25' };
 	const account = async (passkeys: unknown, options: Record<string, unknown> = {}) => {
-		const { hasPassword = true, identities = [], googleEnabled = false, passkeyEnabled = true, form = null } = options;
+		const { hasPassword = true, identities = [], googleEnabled = false, passkeyEnabled = true, confirmedAction = null, form = null } = options;
 		render(AccountPage, {
 			data: {
 				apiTokens: [],
 				loginMethods: { has_password: hasPassword, identities },
+				confirmedAction,
 				googleEnabled,
 				passkeyEnabled,
 				passkeys
@@ -358,8 +359,15 @@ describe('Mon Compte', () => {
 	});
 
 	it("sans mot de passe : ne le demande pas pour l'ajout", async () => {
-		await account([], { hasPassword: false });
+		await account([], { hasPassword: false, confirmedAction: 'passkey' });
 		expect(addForm()!.querySelector('input[type="password"]')).toBeNull();
+	});
+
+	it("sans mot de passe : confirme avec Google avant l'ajout", async () => {
+		await account([], { hasPassword: false, identities: [google], googleEnabled: true });
+		expect(addForm()).toBeNull();
+		const action = document.querySelector<HTMLInputElement>('#passkeys input[name="action"]');
+		expect(action?.value).toBe('passkey');
 	});
 
 	it.each([
@@ -388,17 +396,9 @@ describe('Mon Compte', () => {
 		expect(text().includes("C'est votre seul moyen de connexion")).toBe(!expected);
 	});
 
-	it.each([
-		[true, true],
-		[false, false]
-	])('Google se délie sans mot de passe si une passkey reste utilisable (%s)', async (passkeyEnabled, expected) => {
-		await account([passkey(1)], {
-			hasPassword: false,
-			identities: [google],
-			googleEnabled: true,
-			passkeyEnabled
-		});
-		expect(document.querySelector('form[action="?/unlinkGoogle"]') !== null).toBe(expected);
+	it('une passkey ne permet pas de délier Google sans mot de passe', async () => {
+		await account([passkey(1)], { hasPassword: false, identities: [google], googleEnabled: true });
+		expect(document.querySelector('form[action="?/unlinkGoogle"]')).toBeNull();
 	});
 
 	it.each([true, false])('suppression : demande le mot de passe si le compte en a un (%s)', (hasPassword) => {

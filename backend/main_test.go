@@ -71,6 +71,9 @@ var protectedRoutes = map[string]routePolicy{
 	"POST /api/user/identities/google":       {userOnly, false, "", true},
 	"DELETE /api/user/identities/google":     {userOnly, false, "", true},
 
+	"POST /api/user/identities/google/confirm/start": {userOnly, false, "", true},
+	"POST /api/user/identities/google/confirm":       {userOnly, false, "", true},
+
 	"GET /api/user/email":         {userOnly, false, "", true},
 	"PUT /api/user/email":         {userOnly, false, "", true},
 	"DELETE /api/user/email":      {userOnly, false, "", true},
@@ -531,14 +534,18 @@ func TestApp_SignupRequestsEmailConfirmation(t *testing.T) {
 
 func TestApp_EmailRequestIsLimitedByClientIP(t *testing.T) {
 	f := newAppFixture(t, "1")
+	hash, err := auth.HashPassword("Password123!")
+	if err != nil {
+		t.Fatal(err)
+	}
 	f.users.EXPECT().GetPasswordChangedAt(gomock.Any(), 7).Return(nil, nil).AnyTimes()
-	f.users.EXPECT().FindUserByID(gomock.Any(), 7).Return(model.User{ID: 7, Username: "zoe"}, nil).AnyTimes()
+	f.users.EXPECT().FindUserByID(gomock.Any(), 7).Return(model.User{ID: 7, Username: "zoe", PasswordHash: hash}, nil).AnyTimes()
 	token, err := auth.GenerateJWT("secret", 7)
 	if err != nil {
 		t.Fatal(err)
 	}
 	f.redis.Set(ipCounter("203.0.113.9"), "20")
-	if rec := f.send("PUT", "/api/user/email", `{"email":"zoe@exemple.test"}`, token); rec.Code != http.StatusTooManyRequests {
+	if rec := f.send("PUT", "/api/user/email", `{"email":"zoe@exemple.test","current_password":"Password123!"}`, token); rec.Code != http.StatusTooManyRequests {
 		t.Errorf("statut %d: %s", rec.Code, rec.Body)
 	}
 }

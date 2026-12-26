@@ -45,12 +45,13 @@ afterEach(async () => {
 describe('Mon Compte', () => {
 	const account = (
 		emailStatus: unknown,
-		{ hasPassword = true, emailEnabled = true, form = null as unknown } = {}
+		{ hasPassword = true, confirmedAction = null as string | null, emailEnabled = true, form = null as unknown } = {}
 	) =>
 		render(AccountPage, {
 			data: {
 				apiTokens: [],
 				loginMethods: { has_password: hasPassword, identities: [] },
+				confirmedAction,
 				googleEnabled: false,
 				emailEnabled,
 				emailStatus
@@ -101,8 +102,14 @@ describe('Mon Compte', () => {
 
 	it('compte sans mot de passe : ne le demande pas', () => {
 		account({ email: 'zoe@exemple.test', pending_email: null }, { hasPassword: false });
-		expect(fieldsOf('?/saveEmail')).toEqual({ email: '' });
+		expect(fieldsOf('?/saveEmail')).toBeNull();
+		expect(document.querySelector('#email')?.textContent).toContain('confirmer avec Google');
 		expect(fieldsOf('?/removeEmail')).toEqual({});
+	});
+
+	it('compte sans mot de passe : ajoute une adresse une fois confirmé avec Google', () => {
+		account({ email: null, pending_email: null }, { hasPassword: false, confirmedAction: 'email' });
+		expect(fieldsOf('?/saveEmail')).toEqual({ email: '' });
 	});
 
 	it('envoi impossible : le dit et propose de renvoyer', () => {

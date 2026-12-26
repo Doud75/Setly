@@ -52,7 +52,9 @@ type LoginPayload struct {
 
 type UpdatePasswordPayload struct {
 	CurrentPassword string `json:"current_password"`
-	NewPassword     string `json:"new_password"`
+	// GoogleConfirmation remplace CurrentPassword pour définir un premier mot de passe.
+	GoogleConfirmation string `json:"google_confirmation"`
+	NewPassword        string `json:"new_password"`
 	// RefreshToken est celui de l'appareil qui fait la demande. Sans lui, le mot de passe
 	// change et toutes les sessions sont fermées, celle de l'appareil comprise.
 	RefreshToken string `json:"refresh_token"`
@@ -205,16 +207,18 @@ func newAuthResponse(token, refreshToken string, bands []model.BandWithRole) *Au
 }
 
 // UpdatePassword change le mot de passe, ou en définit un premier sur un compte
-// qui n'en a pas : il n'y a alors pas de mot de passe actuel à vérifier. Toutes les
+// qui n'en a pas, après une confirmation par Google. Toutes les
 // sessions du compte sont fermées. Retourne la nouvelle session de l'appareil, ou nil
 // s'il n'a pas présenté de refresh token valide.
 func (s UserService) UpdatePassword(ctx context.Context, userID int, payload UpdatePasswordPayload) (*AuthResponse, error) {
-	user, err := confirmPassword(ctx, s.UserRepo, s.Redis, userID, payload.CurrentPassword)
-	if err != nil {
+	if err := ValidatePassword(payload.NewPassword); err != nil {
 		return nil, err
 	}
-
-	if err := ValidatePassword(payload.NewPassword); err != nil {
+	user, err := confirmAccount(ctx, s.UserRepo, s.Redis, userID, ActionSetPassword, AccountConfirmationPayload{
+		PasswordConfirmationPayload: PasswordConfirmationPayload{CurrentPassword: payload.CurrentPassword},
+		GoogleConfirmation:          payload.GoogleConfirmation,
+	})
+	if err != nil {
 		return nil, err
 	}
 

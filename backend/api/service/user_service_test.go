@@ -442,6 +442,14 @@ func TestUserService_UpdatePassword(t *testing.T) {
 	for name, passwordHash := range map[string]string{"changement": currentHash, "premier mot de passe": ""} {
 		t.Run(name+" : ouvre une nouvelle session", func(t *testing.T) {
 			svc, repo := setup(t, passwordHash)
+			payload := payload
+			if passwordHash == "" {
+				token, err := storeGoogleConfirmation(ctx, svc.Redis, googleConfirmation{UserID: userID, Action: ActionSetPassword})
+				if err != nil {
+					t.Fatal(err)
+				}
+				payload.CurrentPassword, payload.GoogleConfirmation = "", token
+			}
 			repo.EXPECT().FindBandsWithRoleByUserID(ctx, userID).Return(bands, nil)
 			var change model.PasswordChange
 			var changedAt time.Time
@@ -500,7 +508,7 @@ func TestUserService_UpdatePassword(t *testing.T) {
 
 	// Le mock échoue si ChangePassword est appelé dans les trois cas suivants.
 	t.Run("nouveau mot de passe invalide : rien ne change", func(t *testing.T) {
-		svc, _ := setup(t, currentHash)
+		svc := UserService{UserRepo: mocks.NewMockUserRepository(gomock.NewController(t))}
 		invalid := payload
 		invalid.NewPassword = "court"
 		var ve *ValidationError
@@ -549,8 +557,6 @@ func TestUserService_UpdatePassword_LimitsAttempts(t *testing.T) {
 	}
 	right := UpdatePasswordPayload{CurrentPassword: "Password123!", NewPassword: "NewPassword123!"}
 	wrong := UpdatePasswordPayload{CurrentPassword: "faux", NewPassword: "NewPassword123!"}
-	// Un nouveau mot de passe refusé d'office ne doit pas servir à deviner l'actuel sans limite.
-	probe := UpdatePasswordPayload{CurrentPassword: "faux", NewPassword: "court"}
 	expect := func(t *testing.T, svc UserService, payload UpdatePasswordPayload, want error) {
 		t.Helper()
 		if _, err := svc.UpdatePassword(ctx, 1, payload); !errors.Is(err, want) {
@@ -560,12 +566,8 @@ func TestUserService_UpdatePassword_LimitsAttempts(t *testing.T) {
 
 	t.Run("5 échecs bloquent même le bon mot de passe, pendant 15 minutes", func(t *testing.T) {
 		svc, repo, mr := setup(t, hash)
-		for i := range 5 {
-			payload := wrong
-			if i%2 == 1 {
-				payload = probe
-			}
-			expect(t, svc, payload, ErrWrongCurrentPassword)
+		for range 5 {
+			expect(t, svc, wrong, ErrWrongCurrentPassword)
 		}
 		expect(t, svc, wrong, ErrTooManyAttempts)
 		expect(t, svc, right, ErrTooManyAttempts)
@@ -592,11 +594,11 @@ func TestUserService_UpdatePassword_LimitsAttempts(t *testing.T) {
 		}
 	})
 
-	t.Run("le bon mot de passe remet le compteur à zéro, même si le nouveau est invalide", func(t *testing.T) {
+	// Sinon, un nouveau mot de passe refusé d'office servirait à deviner l'actuel sans limite.
+	t.Run("un nouveau mot de passe invalide ne dit rien de l'actuel", func(t *testing.T) {
 		svc, _, _ := setup(t, hash)
-		invalid := right
-		invalid.NewPassword = "court"
-		for range 10 { // aucun ne compte comme un échec
+		for _, invalid := range []UpdatePasswordPayload{right, wrong} {
+			invalid.NewPassword = "court"
 			var ve *ValidationError
 			if _, err := svc.UpdatePassword(ctx, 1, invalid); !errors.As(err, &ve) {
 				t.Fatalf("erreur = %v", err)
@@ -606,15 +608,6 @@ func TestUserService_UpdatePassword_LimitsAttempts(t *testing.T) {
 			expect(t, svc, wrong, ErrWrongCurrentPassword)
 		}
 		expect(t, svc, wrong, ErrTooManyAttempts)
-	})
-
-	t.Run("premier mot de passe : ni limite, ni Redis", func(t *testing.T) {
-		svc, repo, mr := setup(t, "")
-		mr.Close()
-		repo.EXPECT().ChangePassword(ctx, gomock.Any()).Return(false, nil).Times(7)
-		for range 7 {
-			expect(t, svc, UpdatePasswordPayload{NewPassword: "NewPassword123!"}, nil)
-		}
 	})
 
 	t.Run("sans Redis : refusé", func(t *testing.T) {
