@@ -75,7 +75,7 @@ L'API sera accessible à l'adresse `http://localhost:8089`.
 
 ## Endpoints de l'API
 
-L'API expose 52 routes, toutes préfixées par `/api/`. La référence à jour, avec les payloads
+L'API expose 57 routes, toutes préfixées par `/api/`. La référence à jour, avec les payloads
 et les en-têtes attendus, est la **collection Postman** du dépôt :
 
 - [`backend/postman/setly.postman_collection.json`](postman/setly.postman_collection.json) — à importer dans Postman
@@ -94,6 +94,7 @@ En deux mots :
 | Tokens d'accès | `GET` et `POST /api/user/api-tokens`, `DELETE /api/user/api-tokens/{id}` | JWT seul |
 | Groupes | `POST /api/bands`, `GET` et `POST /api/bands/{bandId}/members`, `PUT .../role`, `DELETE .../{userId}`, `DELETE .../me` | JWT + `X-Band-ID`, ou PAT `bands:read` + `X-Band-ID` pour lister les membres |
 | Invitations | `POST /api/bands/{bandId}/invitations`, `GET /api/invitations/{token}`, `POST .../accept` | mixte |
+| Invitations nominatives | `GET /api/user/invitations`, `POST .../{id}/accept`, `DELETE .../{id}`, et pour les admins `GET /api/bands/{bandId}/member-invitations`, `DELETE .../{id}` | JWT seul, + `X-Band-ID` pour les admins |
 | Chansons | `GET` et `POST /api/song`, `GET`, `PUT`, `DELETE /api/song/{id}` | JWT ou PAT `songs:*` + `X-Band-ID` |
 | Setlists | `GET` et `POST /api/setlist`, `GET`, `PUT`, `DELETE /api/setlist/{id}`, `POST .../duplicate`, `POST .../items`, `PUT .../items/order`, `PUT`, `DELETE /api/setlist/item/{itemId}` | JWT ou PAT `setlists:*` + `X-Band-ID` |
 | Interludes | `GET` et `POST /api/interlude`, `PUT /api/interlude/{id}` | JWT ou PAT `interludes:*` + `X-Band-ID` |
@@ -112,6 +113,8 @@ Trois règles transverses :
   code `INSUFFICIENT_SCOPE`.
 - Les routes du groupe actif exigent l'en-tête **`X-Band-ID`** en plus du `Authorization` ;
   sans lui l'API répond `400 En-tête X-Band-ID manquant.`
+- Dans `/api/bands/{bandId}/…`, `{bandId}` doit être identique à `X-Band-ID`, sinon l'API répond `400`.
+  Seule exception : `DELETE .../members/me`, qui quitte le groupe de l'URL quel que soit le groupe actif ;
 - Les suppressions et la gestion des membres passent par `middleware.AdminOnly` : `403` pour un simple membre.
 
 Les erreurs suivent toutes le format de `api/apierror` :

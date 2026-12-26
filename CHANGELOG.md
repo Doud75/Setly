@@ -31,14 +31,23 @@ Les catégories utilisées sont : `Ajouté`, `Modifié`, `Déprécié`, `Retiré
   d'écran ([#85](https://github.com/Doud75/Setly/issues/85)).
 - Une énergie optionnelle (calme, modéré, intense) sur les chansons, affichée et filtrable dans la
   bibliothèque ([#90](https://github.com/Doud75/Setly/issues/90)).
+- Les administrateurs invitent un compte existant par son nom depuis la page des membres, y voient les
+  invitations en attente et peuvent les annuler ([#149](https://github.com/Doud75/Setly/issues/149)).
 
 ### Modifié
 
+- Inviter un compte existant par son nom d'utilisateur ne l'ajoute plus directement au groupe : la personne
+  accepte ou refuse l'invitation depuis « Mes Groupes »
+  ([#149](https://github.com/Doud75/Setly/issues/149)).
 - Tous les workflows GitHub Actions s'exécutent sur `ubuntu-24.04`, déploiement compris, au lieu de suivre
   `ubuntu-latest` et ses changements d'OS ([#128](https://github.com/Doud75/Setly/issues/128)).
 
 ### Corrigé
 
+- Quitter un groupe depuis « Mes Groupes » quitte bien le groupe choisi, et non le groupe actif
+  ([#155](https://github.com/Doud75/Setly/issues/155)).
+- Le tableau de bord affiche la liste à jour des groupes après avoir quitté l'un d'eux
+  ([#149](https://github.com/Doud75/Setly/issues/149)).
 - La connexion, l'inscription et la modification d'une chanson refusent de renvoyer vers un autre site
   après un lien piégé (`redirectTo=//autre-site`) ([#95](https://github.com/Doud75/Setly/issues/95)).
 - Utiliser Setly sur un appareil ne déconnecte plus les autres : chaque renouvellement de session remplace
