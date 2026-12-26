@@ -50,6 +50,10 @@ Les catégories utilisées sont : `Ajouté`, `Modifié`, `Déprécié`, `Retiré
 
 ### Sécurité
 
+- Changer de mot de passe déconnecte tous les autres appareils, au lieu de leur laisser leur session jusqu'à
+  180 jours. Un appareil déconnecté peut encore utiliser les setlists, chansons et interludes pendant 30 minutes
+  au plus, mais ne peut plus rien changer au compte ni aux membres des groupes. « Mon Compte » prévient aussi
+  qu'un compte Google lié permet toujours de se connecter ([#144](https://github.com/Doud75/Setly/issues/144)).
 - Le backend passe à Go 1.26.12, qui corrige trois vulnérabilités de la bibliothèque standard
   (GO-2026-7049, GO-2026-7051, GO-2026-7052).
 - Mise à jour de `dompurify` (3.5.2) pour corriger la vulnérabilité CVE-2026-144292.

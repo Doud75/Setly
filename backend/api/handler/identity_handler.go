@@ -31,6 +31,8 @@ func mapIdentityError(err error, operation string) error {
 		return apierror.TooManyPasswordAttempts()
 	case errors.Is(err, service.ErrInvalidSignupToken):
 		return apierror.InvalidSignupToken()
+	case errors.Is(err, repository.ErrSessionOutdated):
+		return apierror.SessionOutdated()
 	case errors.Is(err, repository.ErrIdentityTaken):
 		return apierror.IdentityTaken()
 	case errors.Is(err, repository.ErrProviderAlreadyLinked):
@@ -126,7 +128,7 @@ func (h IdentityHandler) LinkGoogle(w http.ResponseWriter, r *http.Request) erro
 	if err != nil {
 		return err
 	}
-	if err := h.IdentityService.LinkGoogle(r.Context(), userID, payload); err != nil {
+	if err := h.IdentityService.LinkGoogle(r.Context(), userID, GetSessionIssuedAt(r), payload); err != nil {
 		return mapIdentityError(err, "liaison du compte Google")
 	}
 	RespondNoContent(w)

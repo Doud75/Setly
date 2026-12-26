@@ -12,6 +12,13 @@ type UserHandler struct {
 	UserService service.UserService
 }
 
+// UpdatePasswordResponse porte la nouvelle session de l'appareil, ou null si toutes les
+// sessions ont été fermées sans en ouvrir une.
+type UpdatePasswordResponse struct {
+	Message string                `json:"message"`
+	Session *service.AuthResponse `json:"session"`
+}
+
 // mapUserError translates the user service's sentinel errors into typed API
 // errors; anything else is reported as an internal error on the operation.
 func mapUserError(err error, operation string) error {
@@ -80,10 +87,13 @@ func (h UserHandler) UpdatePassword(w http.ResponseWriter, r *http.Request) erro
 		return apierror.InvalidRequest("Le nouveau mot de passe ne peut pas être vide.")
 	}
 
-	if err := h.UserService.UpdatePassword(r.Context(), userID, payload); err != nil {
+	session, err := h.UserService.UpdatePassword(r.Context(), userID, payload)
+	if err != nil {
 		return mapUserError(err, "mise à jour du mot de passe")
 	}
 
-	RespondOK(w, map[string]string{"message": "Mot de passe mis à jour avec succès."})
+	// Peut porter une session : aucun cache ne doit la garder.
+	w.Header().Set("Cache-Control", "no-store")
+	RespondOK(w, UpdatePasswordResponse{Message: "Mot de passe mis à jour avec succès.", Session: session})
 	return nil
 }

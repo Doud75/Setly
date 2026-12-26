@@ -8,6 +8,7 @@ import (
 	"setlist/api/apierror"
 	"setlist/api/middleware"
 	"strconv"
+	"time"
 )
 
 func writeAppError(w http.ResponseWriter, appErr *apierror.AppError) {
@@ -44,6 +45,13 @@ func GetUserID(r *http.Request) (int, error) {
 		return 0, apierror.NewServerError(apierror.ErrInternal, "Impossible d'identifier l'utilisateur depuis le token.")
 	}
 	return userID, nil
+}
+
+// GetSessionIssuedAt retourne la date d'émission du JWT, ou la valeur zéro si elle est
+// inconnue.
+func GetSessionIssuedAt(r *http.Request) time.Time {
+	issuedAt, _ := r.Context().Value(middleware.SessionIssuedAtKey).(time.Time)
+	return issuedAt
 }
 
 func GetIntParam(r *http.Request, key string) (int, error) {

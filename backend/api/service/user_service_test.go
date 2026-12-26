@@ -11,6 +11,7 @@ import (
 	"setlist/api/repository/mocks"
 	"setlist/auth"
 
+	"github.com/golang-jwt/jwt/v5"
 	"github.com/jackc/pgx/v5"
 	"go.uber.org/mock/gomock"
 )
@@ -119,7 +120,7 @@ func TestUserService_Login(t *testing.T) {
 			FindBandsWithRoleByUserID(ctx, expectedUser.ID).
 			Return(expectedBands, nil)
 		mockRefreshTokenRepo.EXPECT().
-			CreateUserSession(ctx, expectedUser.ID, gomock.Any(), expiresIn180Days()).
+			CreatePasswordSession(ctx, expectedUser.ID, hashedPw, gomock.Any(), expiresIn180Days()).
 			Return(nil)
 
 		resp, err := svc.Login(ctx, payload)
@@ -150,7 +151,7 @@ func TestUserService_Login(t *testing.T) {
 			Return([]model.BandWithRole{}, nil)
 
 		mockRefreshTokenRepo.EXPECT().
-			CreateUserSession(ctx, expectedUser.ID, gomock.Any(), expiresIn180Days()).
+			CreatePasswordSession(ctx, expectedUser.ID, hashedPw, gomock.Any(), expiresIn180Days()).
 			Return(nil)
 
 		resp, err := svc.Login(ctx, payload)
@@ -375,7 +376,7 @@ func TestUserService_UpdatePassword_Errors(t *testing.T) {
 
 		mockUserRepo.EXPECT().FindUserByID(ctx, userID).Return(model.User{}, pgx.ErrNoRows)
 
-		err := svc.UpdatePassword(ctx, userID, UpdatePasswordPayload{CurrentPassword: "x", NewPassword: "Password123!"})
+		_, err := svc.UpdatePassword(ctx, userID, UpdatePasswordPayload{CurrentPassword: "x", NewPassword: "Password123!"})
 		if !errors.Is(err, ErrUserNotFound) {
 			t.Fatalf("expected ErrUserNotFound, got %v", err)
 		}
@@ -392,11 +393,196 @@ func TestUserService_UpdatePassword_Errors(t *testing.T) {
 		mockUserRepo.EXPECT().FindUserByID(ctx, userID).
 			Return(model.User{ID: userID, PasswordHash: hashedPw}, nil)
 
-		err := svc.UpdatePassword(ctx, userID, UpdatePasswordPayload{CurrentPassword: "wrong", NewPassword: "NewPassword123!"})
+		_, err := svc.UpdatePassword(ctx, userID, UpdatePasswordPayload{CurrentPassword: "wrong", NewPassword: "NewPassword123!"})
 		if !errors.Is(err, ErrWrongCurrentPassword) {
 			t.Fatalf("expected ErrWrongCurrentPassword, got %v", err)
 		}
 	})
+}
+
+func issueTime(t *testing.T, token string) time.Time {
+	t.Helper()
+	claims := &auth.JWTClaims{}
+	if _, _, err := jwt.NewParser().ParseUnverified(token, claims); err != nil {
+		t.Fatalf("JWT illisible: %v", err)
+	}
+	return claims.IssueTime()
+}
+
+func TestUserService_UpdatePassword(t *testing.T) {
+	ctx := context.Background()
+	const userID = 1
+	const newPassword = "NewPassword123!"
+	currentHash, err := hashPasswordForTest("Password123!")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bands := []model.BandWithRole{{ID: 3}, {ID: 7, IsDefault: true}}
+	payload := UpdatePasswordPayload{CurrentPassword: "Password123!", NewPassword: newPassword, RefreshToken: "device"}
+
+	setup := func(t *testing.T, passwordHash string) (UserService, *mocks.MockUserRepository) {
+		repo := mocks.NewMockUserRepository(gomock.NewController(t))
+		repo.EXPECT().FindUserByID(ctx, userID).Return(model.User{ID: userID, PasswordHash: passwordHash}, nil)
+		return UserService{UserRepo: repo, JWTSecret: "testsecret"}, repo
+	}
+
+	for name, passwordHash := range map[string]string{"changement": currentHash, "premier mot de passe": ""} {
+		t.Run(name+" : ouvre une nouvelle session", func(t *testing.T) {
+			svc, repo := setup(t, passwordHash)
+			repo.EXPECT().FindBandsWithRoleByUserID(ctx, userID).Return(bands, nil)
+			var change model.PasswordChange
+			var changedAt time.Time
+			repo.EXPECT().ChangePassword(ctx, gomock.Any()).DoAndReturn(func(_ context.Context, c model.PasswordChange) (bool, error) {
+				change = c
+				time.Sleep(time.Millisecond)
+				changedAt = time.Now()
+				return true, nil
+			})
+
+			session, err := svc.UpdatePassword(ctx, userID, payload)
+			if err != nil || session == nil {
+				t.Fatalf("session = %v, erreur = %v", session, err)
+			}
+			if change.UserID != userID || change.CurrentHash != passwordHash || !auth.CheckPasswordHash(newPassword, change.NewHash) {
+				t.Errorf("changement inattendu: compte %d, hash actuel %q", change.UserID, change.CurrentHash)
+			}
+			if change.PresentedTokenHash != mustHash(t, "device") {
+				t.Error("le refresh token présenté n'est pas celui transmis au dépôt")
+			}
+			if session.RefreshToken == "device" || change.SessionTokenHash != mustHash(t, session.RefreshToken) {
+				t.Error("le refresh token retourné n'est pas celui de la nouvelle session")
+			}
+			if !expiresIn180Days().Matches(change.SessionExpiresAt) {
+				t.Errorf("expiration = %v", change.SessionExpiresAt)
+			}
+			if auth.PredatesPasswordChange(issueTime(t, session.Token), new(changedAt.Truncate(time.Microsecond))) {
+				t.Error("le JWT de la nouvelle session est antérieur au changement")
+			}
+			if len(session.Bands) != 2 || session.DefaultBandID == nil || *session.DefaultBandID != 7 {
+				t.Errorf("groupes = %+v, groupe par défaut = %v", session.Bands, session.DefaultBandID)
+			}
+		})
+	}
+
+	t.Run("refresh token refusé par le dépôt : aucune session", func(t *testing.T) {
+		svc, repo := setup(t, currentHash)
+		repo.EXPECT().FindBandsWithRoleByUserID(ctx, userID).Return(bands, nil)
+		repo.EXPECT().ChangePassword(ctx, gomock.Any()).Return(false, nil)
+		if session, err := svc.UpdatePassword(ctx, userID, payload); err != nil || session != nil {
+			t.Errorf("session = %v, erreur = %v", session, err)
+		}
+	})
+
+	t.Run("refresh token absent : aucune session", func(t *testing.T) {
+		svc, repo := setup(t, currentHash)
+		repo.EXPECT().ChangePassword(ctx, gomock.Cond(func(c model.PasswordChange) bool {
+			return c.PresentedTokenHash == "" && c.SessionTokenHash == ""
+		})).Return(false, nil)
+		withoutToken := payload
+		withoutToken.RefreshToken = ""
+		if session, err := svc.UpdatePassword(ctx, userID, withoutToken); err != nil || session != nil {
+			t.Errorf("session = %v, erreur = %v", session, err)
+		}
+	})
+
+	// Le mock échoue si ChangePassword est appelé dans les trois cas suivants.
+	t.Run("nouveau mot de passe invalide : rien ne change", func(t *testing.T) {
+		svc, _ := setup(t, currentHash)
+		invalid := payload
+		invalid.NewPassword = "court"
+		var ve *ValidationError
+		if _, err := svc.UpdatePassword(ctx, userID, invalid); !errors.As(err, &ve) {
+			t.Errorf("erreur = %v", err)
+		}
+	})
+	t.Run("mauvais mot de passe actuel : rien ne change", func(t *testing.T) {
+		svc, _ := setup(t, currentHash)
+		wrong := payload
+		wrong.CurrentPassword = "faux"
+		if _, err := svc.UpdatePassword(ctx, userID, wrong); !errors.Is(err, ErrWrongCurrentPassword) {
+			t.Errorf("erreur = %v", err)
+		}
+	})
+	t.Run("groupes illisibles : rien ne change", func(t *testing.T) {
+		svc, repo := setup(t, currentHash)
+		down := errors.New("db down")
+		repo.EXPECT().FindBandsWithRoleByUserID(ctx, userID).Return(nil, down)
+		if _, err := svc.UpdatePassword(ctx, userID, payload); !errors.Is(err, down) {
+			t.Errorf("erreur = %v", err)
+		}
+	})
+
+	t.Run("mot de passe changé entre-temps", func(t *testing.T) {
+		svc, repo := setup(t, currentHash)
+		repo.EXPECT().FindBandsWithRoleByUserID(ctx, userID).Return(bands, nil)
+		repo.EXPECT().ChangePassword(ctx, gomock.Any()).Return(false, repository.ErrPasswordChanged)
+		if _, err := svc.UpdatePassword(ctx, userID, payload); !errors.Is(err, ErrWrongCurrentPassword) {
+			t.Errorf("erreur = %v", err)
+		}
+	})
+}
+
+func TestUserService_Login_PasswordChangedMeanwhile(t *testing.T) {
+	ctx := context.Background()
+	hash, err := hashPasswordForTest("Password123!")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctrl := gomock.NewController(t)
+	users, sessions := mocks.NewMockUserRepository(ctrl), mocks.NewMockRefreshTokenRepository(ctrl)
+	users.EXPECT().FindUserByUsername(ctx, "zoe").Return(model.User{ID: 1, PasswordHash: hash}, nil)
+	users.EXPECT().FindBandsWithRoleByUserID(ctx, 1).Return(nil, nil)
+	sessions.EXPECT().CreatePasswordSession(ctx, 1, hash, gomock.Any(), gomock.Any()).Return(repository.ErrPasswordChanged)
+
+	svc := UserService{UserRepo: users, RefreshTokenRepo: sessions, JWTSecret: "testsecret"}
+	if resp, err := svc.Login(ctx, LoginPayload{"zoe", "Password123!"}); resp != nil || !errors.Is(err, ErrInvalidCredentials) {
+		t.Errorf("réponse = %v, erreur = %v", resp, err)
+	}
+}
+
+// Un changement de mot de passe peut suivre aussitôt l'enregistrement de la session : le
+// JWT rendu à l'autre appareil doit lui être antérieur, sinon il pourrait encore créer un
+// token d'accès.
+func TestSessionJWTPredatesItsStorage(t *testing.T) {
+	ctx := context.Background()
+	hash, err := hashPasswordForTest("Password123!")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctrl := gomock.NewController(t)
+	users, sessions := mocks.NewMockUserRepository(ctrl), mocks.NewMockRefreshTokenRepository(ctrl)
+	users.EXPECT().FindUserByUsername(ctx, "zoe").Return(model.User{ID: 1, PasswordHash: hash}, nil)
+	users.EXPECT().FindBandsWithRoleByUserID(ctx, 1).Return(nil, nil)
+	users.EXPECT().FindBandsByUserID(ctx, 1).Return(nil, nil)
+
+	var storedAt time.Time
+	stored := func() error {
+		time.Sleep(time.Millisecond)
+		storedAt = time.Now()
+		return nil
+	}
+	sessions.EXPECT().CreatePasswordSession(ctx, 1, hash, gomock.Any(), gomock.Any()).
+		DoAndReturn(func(context.Context, int, string, string, time.Time) error { return stored() })
+	sessions.EXPECT().FindRefreshToken(ctx, gomock.Any()).
+		Return(model.RefreshToken{UserID: 1, ExpiresAt: time.Now().Add(time.Hour)}, nil)
+	sessions.EXPECT().RotateRefreshToken(ctx, 1, gomock.Any(), gomock.Any(), gomock.Any()).
+		DoAndReturn(func(context.Context, int, string, string, time.Time) error { return stored() })
+
+	login, err := UserService{UserRepo: users, RefreshTokenRepo: sessions, JWTSecret: "s"}.Login(ctx, LoginPayload{"zoe", "Password123!"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !auth.PredatesPasswordChange(issueTime(t, login.Token), &storedAt) {
+		t.Error("connexion : JWT émis après l'enregistrement de la session")
+	}
+
+	refreshed, err := AuthService{UserRepo: users, RefreshTokenRepo: sessions, JWTSecret: "s"}.RefreshAccessToken(ctx, "device")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !auth.PredatesPasswordChange(issueTime(t, refreshed.Token), &storedAt) {
+		t.Error("renouvellement : JWT émis après l'enregistrement de la session")
+	}
 }
 
 func TestUserService_InviteMember_Errors(t *testing.T) {

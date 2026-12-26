@@ -2,6 +2,8 @@ package middleware
 
 import (
 	"context"
+	"errors"
+	"log"
 	"net/http"
 	"setlist/api/apierror"
 	"setlist/api/repository"
@@ -10,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/golang-jwt/jwt/v5"
+	"github.com/jackc/pgx/v5"
 )
 
 type ContextKey string
@@ -17,6 +20,8 @@ type ContextKey string
 const (
 	UserIDKey ContextKey = "userID"
 	BandIDKey ContextKey = "bandID"
+	// SessionIssuedAtKey porte la date d'émission du JWT, absente avec un PAT.
+	SessionIssuedAtKey ContextKey = "sessionIssuedAt"
 )
 
 // Middleware protège une route. Chaque route déclare ce qu'elle accepte d'un
@@ -28,7 +33,7 @@ type Middleware func(access PATAccess, next http.Handler) http.Handler
 func JWTAuth(jwtSecret string, userRepo repository.UserRepository, pat PATAuth) Middleware {
 	return func(access PATAccess, next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			userID, ok := authenticate(w, r, jwtSecret, pat, access)
+			ctx, userID, ok := authenticate(w, r, jwtSecret, userRepo, pat, access)
 			if !ok {
 				return
 			}
@@ -54,7 +59,6 @@ func JWTAuth(jwtSecret string, userRepo repository.UserRepository, pat PATAuth) 
 				return
 			}
 
-			ctx := context.WithValue(r.Context(), UserIDKey, userID)
 			ctx = context.WithValue(ctx, BandIDKey, bandID)
 
 			next.ServeHTTP(w, r.WithContext(ctx))
@@ -63,15 +67,13 @@ func JWTAuth(jwtSecret string, userRepo repository.UserRepository, pat PATAuth) 
 }
 
 // JWTAuthUserOnly authentifie l'appelant sans exiger de groupe.
-func JWTAuthUserOnly(jwtSecret string, pat PATAuth) Middleware {
+func JWTAuthUserOnly(jwtSecret string, userRepo repository.UserRepository, pat PATAuth) Middleware {
 	return func(access PATAccess, next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			userID, ok := authenticate(w, r, jwtSecret, pat, access)
+			ctx, _, ok := authenticate(w, r, jwtSecret, userRepo, pat, access)
 			if !ok {
 				return
 			}
-
-			ctx := context.WithValue(r.Context(), UserIDKey, userID)
 
 			if bandIDStr := r.Header.Get("X-Band-ID"); bandIDStr != "" {
 				if bandID, err := strconv.Atoi(bandIDStr); err == nil {
@@ -84,36 +86,68 @@ func JWTAuthUserOnly(jwtSecret string, pat PATAuth) Middleware {
 	}
 }
 
-// authenticate identifie l'appelant à partir de l'en-tête Authorization. En cas
-// de refus, la réponse d'erreur est déjà écrite.
-func authenticate(w http.ResponseWriter, r *http.Request, jwtSecret string, pat PATAuth, access PATAccess) (int, bool) {
+// authenticate identifie l'appelant à partir de l'en-tête Authorization et l'ajoute au
+// contexte de la requête. En cas de refus, la réponse d'erreur est déjà écrite.
+func authenticate(w http.ResponseWriter, r *http.Request, jwtSecret string, userRepo repository.UserRepository, pat PATAuth, access PATAccess) (context.Context, int, bool) {
 	authHeader := r.Header.Get("Authorization")
 	if authHeader == "" {
 		apierror.Write(w, apierror.Unauthorized("En-tête d'autorisation manquant."))
-		return 0, false
+		return nil, 0, false
 	}
 
 	tokenString := strings.TrimPrefix(authHeader, "Bearer ")
 	if tokenString == authHeader {
 		apierror.Write(w, apierror.Unauthorized("Format de token invalide."))
-		return 0, false
+		return nil, 0, false
 	}
 
 	if strings.HasPrefix(tokenString, auth.APITokenPrefix) {
-		return pat.authenticate(w, r, tokenString, access)
+		userID, ok := pat.authenticate(w, r, tokenString, access)
+		return context.WithValue(r.Context(), UserIDKey, userID), userID, ok
 	}
-	return validateJWT(w, tokenString, jwtSecret)
+
+	claims, ok := validateJWT(w, tokenString, jwtSecret)
+	if !ok {
+		return nil, 0, false
+	}
+	if access.scope == "" && !requireCurrentSession(w, r, userRepo, claims) {
+		return nil, 0, false
+	}
+	ctx := context.WithValue(r.Context(), UserIDKey, claims.UserID)
+	return context.WithValue(ctx, SessionIssuedAtKey, claims.IssueTime()), claims.UserID, true
 }
 
-func validateJWT(w http.ResponseWriter, tokenString string, jwtSecret string) (int, bool) {
+// requireCurrentSession refuse un JWT émis avant le dernier changement de mot de passe.
+// Il est lié à DenyPAT, donc à la valeur zéro de PATAccess : une route de compte ou de
+// groupe ne peut pas l'omettre. Les autres routes acceptent ce JWT jusqu'à son
+// expiration, sans lire la base.
+func requireCurrentSession(w http.ResponseWriter, r *http.Request, userRepo repository.UserRepository, claims *auth.JWTClaims) bool {
+	changedAt, err := userRepo.GetPasswordChangedAt(r.Context(), claims.UserID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		apierror.Write(w, apierror.Unauthorized("Token invalide."))
+		return false
+	}
+	if err != nil {
+		log.Printf("[ERROR][auth] date du changement de mot de passe: %v", err)
+		apierror.Write(w, apierror.InternalError("vérification de la session"))
+		return false
+	}
+	if auth.PredatesPasswordChange(claims.IssueTime(), changedAt) {
+		apierror.Write(w, apierror.SessionOutdated())
+		return false
+	}
+	return true
+}
+
+func validateJWT(w http.ResponseWriter, tokenString string, jwtSecret string) (*auth.JWTClaims, bool) {
 	claims := &auth.JWTClaims{}
 	token, err := jwt.ParseWithClaims(tokenString, claims, func(token *jwt.Token) (interface{}, error) {
 		return []byte(jwtSecret), nil
 	}, jwt.WithValidMethods([]string{"HS256"}))
 	if err != nil || !token.Valid {
 		apierror.Write(w, apierror.Unauthorized("Token invalide."))
-		return 0, false
+		return nil, false
 	}
 
-	return claims.UserID, true
+	return claims, true
 }

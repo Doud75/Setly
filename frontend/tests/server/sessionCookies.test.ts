@@ -75,6 +75,54 @@ describe('durée des cookies de session', () => {
 		expect(cookies.set).toHaveBeenCalledWith('active_band_id', '7', maxAge);
 	});
 
+	it("le cache de renouvellement ne prolonge pas l'accès au-delà d'un JWT", async () => {
+		vi.useFakeTimers();
+		try {
+			const payload = Buffer.from(
+				JSON.stringify({ user_id: 1, exp: Math.floor(Date.now() / 1000) + 1800 })
+			).toString('base64url');
+			// Un seul renouvellement réussit : le mot de passe change juste après.
+			let refreshes = 0;
+			vi.spyOn(console, 'error').mockImplementation(() => {});
+			vi.stubGlobal(
+				'fetch',
+				vi.fn(async (input: string) => {
+					if (!input.endsWith('/auth/refresh')) return Response.json({ username: 'testuser' });
+					return refreshes++ === 0
+						? Response.json({ token: `h.${payload}.s`, refresh_token: 'b2', bands: [] })
+						: Response.json({ error: 'x' }, { status: 401 });
+				})
+			);
+			const visit = async (cookies: Record<string, string>) => {
+				const locals: { user?: unknown } = {};
+				const event = {
+					url: new URL('http://localhost/setlist'),
+					cookies: {
+						get: (name: string) => cookies[name],
+						set: (name: string, value: string) => void (cookies[name] = value)
+					},
+					locals,
+					getClientAddress: () => '127.0.0.1'
+				};
+				await handle({ event: event as never, resolve: async () => new Response() });
+				return Boolean(locals.user);
+			};
+
+			const browser = { refresh_token: 'b1' };
+			expect(await visit(browser)).toBe(true);
+			vi.advanceTimersByTime(30_000);
+			expect(await visit({ refresh_token: 'b1' })).toBe(true); // servi par le cache
+			expect(refreshes).toBe(1);
+
+			vi.advanceTimersByTime(1_800_000);
+			expect(await visit(browser)).toBe(false);
+			expect(await visit({ refresh_token: 'b1' })).toBe(false);
+		} finally {
+			vi.useRealTimers();
+			vi.restoreAllMocks();
+		}
+	});
+
 	it.each([
 		['dashboard', dashboardActions.switchBand],
 		['switch-band', switchBandActions.default]

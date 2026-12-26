@@ -171,7 +171,7 @@ func TestIdentityService_StateModesAreNotInterchangeable(t *testing.T) {
 	if _, _, err := f.LoginWithGoogle(ctx, f.startLink(t, 1)); !errors.Is(err, ErrInvalidOAuthState) {
 		t.Errorf("état de liaison présenté à la connexion: %v", err)
 	}
-	if err := f.LinkGoogle(ctx, 1, f.startLogin(t)); !errors.Is(err, ErrInvalidOAuthState) {
+	if err := f.LinkGoogle(ctx, 1, linkIssuedAt, f.startLogin(t)); !errors.Is(err, ErrInvalidOAuthState) {
 		t.Errorf("état de connexion présenté à la liaison: %v", err)
 	}
 	if f.google.exchanges != 0 {
@@ -266,31 +266,34 @@ func TestIdentityService_ConcurrentSignup(t *testing.T) {
 	}
 }
 
+// Date d'émission du JWT qui termine la liaison : elle doit parvenir au dépôt telle quelle.
+var linkIssuedAt = time.Now().Add(-time.Minute)
+
 func TestIdentityService_Link(t *testing.T) {
 	ctx := context.Background()
 
 	t.Run("identité libre", func(t *testing.T) {
 		f := newIdentityFixture(t)
-		f.identities.EXPECT().Link(ctx, 1, zoeIdentity).Return(nil)
-		if err := f.LinkGoogle(ctx, 1, f.startLink(t, 1)); err != nil {
+		f.identities.EXPECT().Link(ctx, 1, zoeIdentity, linkIssuedAt).Return(nil)
+		if err := f.LinkGoogle(ctx, 1, linkIssuedAt, f.startLink(t, 1)); err != nil {
 			t.Error(err)
 		}
 	})
 	t.Run("autre compte au retour", func(t *testing.T) {
 		f := newIdentityFixture(t)
 		payload := f.startLink(t, 1)
-		if err := f.LinkGoogle(ctx, 2, payload); !errors.Is(err, ErrOAuthAccountMismatch) {
+		if err := f.LinkGoogle(ctx, 2, linkIssuedAt, payload); !errors.Is(err, ErrOAuthAccountMismatch) {
 			t.Errorf("erreur = %v", err)
 		}
-		if err := f.LinkGoogle(ctx, 1, payload); !errors.Is(err, ErrInvalidOAuthState) {
+		if err := f.LinkGoogle(ctx, 1, linkIssuedAt, payload); !errors.Is(err, ErrInvalidOAuthState) {
 			t.Errorf("état réutilisable après un refus: %v", err)
 		}
 	})
-	for _, want := range []error{repository.ErrIdentityTaken, repository.ErrProviderAlreadyLinked} {
+	for _, want := range []error{repository.ErrIdentityTaken, repository.ErrProviderAlreadyLinked, repository.ErrSessionOutdated} {
 		t.Run(want.Error(), func(t *testing.T) {
 			f := newIdentityFixture(t)
-			f.identities.EXPECT().Link(ctx, 1, zoeIdentity).Return(want)
-			if err := f.LinkGoogle(ctx, 1, f.startLink(t, 1)); !errors.Is(err, want) {
+			f.identities.EXPECT().Link(ctx, 1, zoeIdentity, linkIssuedAt).Return(want)
+			if err := f.LinkGoogle(ctx, 1, linkIssuedAt, f.startLink(t, 1)); !errors.Is(err, want) {
 				t.Errorf("erreur = %v", err)
 			}
 		})
@@ -319,7 +322,7 @@ func TestIdentityService_Unavailable(t *testing.T) {
 		if _, _, err := f.LoginWithGoogle(ctx, payload); !errors.Is(err, cache.ErrUnavailable) {
 			t.Errorf("retour: %v", err)
 		}
-		if err := f.LinkGoogle(ctx, 1, payload); !errors.Is(err, cache.ErrUnavailable) {
+		if err := f.LinkGoogle(ctx, 1, linkIssuedAt, payload); !errors.Is(err, cache.ErrUnavailable) {
 			t.Errorf("liaison: %v", err)
 		}
 		if _, err := f.CompleteGoogleSignup(ctx, CompleteSignupPayload{"token", "zoe"}); !errors.Is(err, cache.ErrUnavailable) {
@@ -391,16 +394,18 @@ func TestUserService_AccountWithoutPassword(t *testing.T) {
 	t.Run("premier mot de passe sans l'actuel", func(t *testing.T) {
 		f := newIdentityFixture(t)
 		f.users.EXPECT().FindUserByID(ctx, 1).Return(account, nil)
-		f.users.EXPECT().SetInitialPassword(ctx, 1, gomock.Not("")).Return(nil)
-		if err := f.Users.UpdatePassword(ctx, 1, UpdatePasswordPayload{NewPassword: "Password123!"}); err != nil {
+		f.users.EXPECT().ChangePassword(ctx, gomock.Cond(func(c model.PasswordChange) bool {
+			return c.UserID == 1 && c.CurrentHash == "" && c.NewHash != ""
+		})).Return(false, nil)
+		if _, err := f.Users.UpdatePassword(ctx, 1, UpdatePasswordPayload{NewPassword: "Password123!"}); err != nil {
 			t.Error(err)
 		}
 	})
 	t.Run("mot de passe défini entre-temps", func(t *testing.T) {
 		f := newIdentityFixture(t)
 		f.users.EXPECT().FindUserByID(ctx, 1).Return(account, nil)
-		f.users.EXPECT().SetInitialPassword(ctx, 1, gomock.Any()).Return(repository.ErrPasswordAlreadySet)
-		if err := f.Users.UpdatePassword(ctx, 1, UpdatePasswordPayload{NewPassword: "Password123!"}); !errors.Is(err, ErrWrongCurrentPassword) {
+		f.users.EXPECT().ChangePassword(ctx, gomock.Any()).Return(false, repository.ErrPasswordChanged)
+		if _, err := f.Users.UpdatePassword(ctx, 1, UpdatePasswordPayload{NewPassword: "Password123!"}); !errors.Is(err, ErrWrongCurrentPassword) {
 			t.Errorf("erreur = %v", err)
 		}
 	})
@@ -408,7 +413,7 @@ func TestUserService_AccountWithoutPassword(t *testing.T) {
 		f := newIdentityFixture(t)
 		hash, _ := hashPasswordForTest("Password123!")
 		f.users.EXPECT().FindUserByID(ctx, 1).Return(model.User{ID: 1, PasswordHash: hash}, nil)
-		if err := f.Users.UpdatePassword(ctx, 1, UpdatePasswordPayload{NewPassword: "NewPassword1!"}); !errors.Is(err, ErrWrongCurrentPassword) {
+		if _, err := f.Users.UpdatePassword(ctx, 1, UpdatePasswordPayload{NewPassword: "NewPassword1!"}); !errors.Is(err, ErrWrongCurrentPassword) {
 			t.Errorf("erreur = %v", err)
 		}
 	})

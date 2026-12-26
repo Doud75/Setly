@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"setlist/api/model"
+	"setlist/auth"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -11,8 +13,11 @@ import (
 )
 
 var (
-	ErrDuplicateUsername  = errors.New("username already exists")
-	ErrPasswordAlreadySet = errors.New("account already has a password")
+	ErrDuplicateUsername = errors.New("username already exists")
+	// ErrPasswordChanged : le mot de passe n'est plus celui que l'appelant a vérifié.
+	ErrPasswordChanged = errors.New("password changed since it was verified")
+	// ErrSessionOutdated : la session date d'avant le dernier changement de mot de passe.
+	ErrSessionOutdated = errors.New("session predates the last password change")
 )
 
 type UserRepository interface {
@@ -25,8 +30,8 @@ type UserRepository interface {
 	GetUserRoleInBand(ctx context.Context, userID int, bandID int) (string, error)
 	FindUserByUsername(ctx context.Context, username string) (model.User, error)
 	FindUserByID(ctx context.Context, id int) (model.User, error)
-	UpdatePassword(ctx context.Context, userID int, newHash string) error
-	SetInitialPassword(ctx context.Context, userID int, newHash string) error
+	GetPasswordChangedAt(ctx context.Context, userID int) (*time.Time, error)
+	ChangePassword(ctx context.Context, change model.PasswordChange) (sessionOpened bool, err error)
 	FindBandsByUserID(ctx context.Context, userID int) ([]model.Band, error)
 	FindBandsWithRoleByUserID(ctx context.Context, userID int) ([]model.BandWithRole, error)
 	IsUserInBand(ctx context.Context, userID int, bandID int) (bool, error)
@@ -198,40 +203,79 @@ func (r *PgUserRepository) FindUserByID(ctx context.Context, id int) (model.User
 	return user, nil
 }
 
-func (r *PgUserRepository) UpdatePassword(ctx context.Context, userID int, newHash string) error {
-	return r.writePassword(ctx, `UPDATE users SET password_hash = $1 WHERE id = $2`, userID, newHash,
-		errors.New("user not found or no update was needed"))
+// GetPasswordChangedAt retourne nil si le mot de passe n'a jamais changé.
+func (r *PgUserRepository) GetPasswordChangedAt(ctx context.Context, userID int) (*time.Time, error) {
+	var changedAt *time.Time
+	err := r.DB.QueryRow(ctx, `SELECT password_changed_at FROM users WHERE id = $1`, userID).Scan(&changedAt)
+	return changedAt, err
 }
 
-// SetInitialPassword n'écrit que si le compte n'a toujours pas de mot de passe :
-// une requête concurrente ne peut pas en remplacer un sans fournir l'actuel.
-func (r *PgUserRepository) SetInitialPassword(ctx context.Context, userID int, newHash string) error {
-	return r.writePassword(ctx, `UPDATE users SET password_hash = $1 WHERE id = $2 AND password_hash IS NULL`, userID, newHash,
-		ErrPasswordAlreadySet)
-}
-
-// writePassword révoque aussi les tokens d'accès personnels du compte, dans la
-// même transaction : un token créé par un intrus ne survit pas au changement.
-func (r *PgUserRepository) writePassword(ctx context.Context, query string, userID int, newHash string, errNoRow error) error {
-	tx, err := r.DB.Begin(ctx)
+// requireCurrentSession retourne ErrSessionOutdated si la session a été émise avant le
+// dernier changement de mot de passe. Le compte reste verrouillé jusqu'à la fin de la
+// transaction : ce qu'elle écrit ne peut pas suivre un changement sans l'avoir vu. Le
+// verrou de la clé étrangère ne suffirait pas, il n'entre pas en conflit avec celui de
+// ChangePassword.
+func requireCurrentSession(ctx context.Context, tx pgx.Tx, userID int, issuedAt time.Time) error {
+	var changedAt *time.Time
+	err := tx.QueryRow(ctx, `SELECT password_changed_at FROM users WHERE id = $1 FOR SHARE`, userID).Scan(&changedAt)
 	if err != nil {
 		return err
+	}
+	if auth.PredatesPasswordChange(issuedAt, changedAt) {
+		return ErrSessionOutdated
+	}
+	return nil
+}
+
+// ChangePassword écrit le mot de passe, révoque les tokens d'accès personnels et ferme
+// toutes les sessions du compte, dans une seule transaction. Une session n'est ouverte
+// que si l'appareil présente un refresh token valide de ce compte.
+func (r *PgUserRepository) ChangePassword(ctx context.Context, change model.PasswordChange) (bool, error) {
+	tx, err := r.DB.Begin(ctx)
+	if err != nil {
+		return false, err
 	}
 	defer tx.Rollback(ctx)
 
-	cmdTag, err := tx.Exec(ctx, query, newHash, userID)
+	if err := lockUserSessions(ctx, tx, change.UserID); err != nil {
+		return false, err
+	}
+
+	// Horloge du backend, celle des JWT, lue sous le verrou : tout JWT dont la session a
+	// été enregistrée avant ce changement lui est antérieur.
+	changedAt := time.Now()
+	updateQuery := `
+		UPDATE users SET password_hash = $1, password_changed_at = $2
+		WHERE id = $3 AND COALESCE(password_hash, '') = $4`
+	cmdTag, err := tx.Exec(ctx, updateQuery, change.NewHash, changedAt, change.UserID, change.CurrentHash)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if cmdTag.RowsAffected() == 0 {
-		return errNoRow
+		return false, ErrPasswordChanged
 	}
 
-	if _, err := tx.Exec(ctx, `UPDATE api_tokens SET revoked_at = NOW() WHERE user_id = $1 AND revoked_at IS NULL`, userID); err != nil {
-		return err
+	if _, err := tx.Exec(ctx, `UPDATE api_tokens SET revoked_at = NOW() WHERE user_id = $1 AND revoked_at IS NULL`, change.UserID); err != nil {
+		return false, err
 	}
 
-	return tx.Commit(ctx)
+	openSession, err := isUsableRefreshToken(ctx, tx, change.UserID, change.PresentedTokenHash)
+	if err != nil {
+		return false, err
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM refresh_tokens WHERE user_id = $1`, change.UserID); err != nil {
+		return false, err
+	}
+	if openSession {
+		if err := insertSession(ctx, tx, change.UserID, change.SessionTokenHash, change.SessionExpiresAt); err != nil {
+			return false, err
+		}
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return false, err
+	}
+	return openSession, nil
 }
 
 func (r *PgUserRepository) FindBandsByUserID(ctx context.Context, userID int) ([]model.Band, error) {

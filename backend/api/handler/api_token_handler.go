@@ -19,6 +19,8 @@ func mapAPITokenError(err error, operation string) error {
 	switch {
 	case errors.Is(err, repository.ErrAPITokenNotFound):
 		return apierror.NotFound("Token")
+	case errors.Is(err, repository.ErrSessionOutdated):
+		return apierror.SessionOutdated()
 	case errors.As(err, &ve):
 		return apierror.ValidationFailed(ve.Msg)
 	default:
@@ -38,7 +40,7 @@ func (h APITokenHandler) Create(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 
-	created, err := h.APITokenService.Create(r.Context(), userID, payload)
+	created, err := h.APITokenService.Create(r.Context(), userID, GetSessionIssuedAt(r), payload)
 	if err != nil {
 		return mapAPITokenError(err, "création du token d'accès")
 	}

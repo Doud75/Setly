@@ -29,7 +29,7 @@ func TestAPITokenRepository(t *testing.T) {
 			Scopes:    []string{"songs:read", "setlists:write"},
 			ExpiresAt: expiresAt,
 		}
-		if err := repo.Create(ctx, &token); err != nil {
+		if err := repo.Create(ctx, &token, time.Now()); err != nil {
 			t.Fatalf("création de %s: %v", name, err)
 		}
 		return token
@@ -106,7 +106,7 @@ func TestAPITokenRepository(t *testing.T) {
 	}
 }
 
-func TestUpdatePasswordRevokesAPITokens(t *testing.T) {
+func TestChangePasswordRevokesAPITokens(t *testing.T) {
 	pool := newTestPool(t)
 	ctx := context.Background()
 	tokenRepo := repository.PgAPITokenRepository{DB: pool}
@@ -123,14 +123,14 @@ func TestUpdatePasswordRevokesAPITokens(t *testing.T) {
 			Prefix:    "setly_abcdef",
 			Scopes:    []string{"songs:read"},
 		}
-		if err := tokenRepo.Create(ctx, &token); err != nil {
+		if err := tokenRepo.Create(ctx, &token, time.Now()); err != nil {
 			t.Fatalf("création du token: %v", err)
 		}
 		return token
 	}
 	ownerToken, otherToken := create(owner), create(other)
 
-	if err := userRepo.UpdatePassword(ctx, owner, "nouveau"); err != nil {
+	if _, err := userRepo.ChangePassword(ctx, model.PasswordChange{UserID: owner, CurrentHash: "x", NewHash: "nouveau"}); err != nil {
 		t.Fatalf("changement de mot de passe: %v", err)
 	}
 
