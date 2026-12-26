@@ -27,6 +27,10 @@ Les catégories utilisées sont : `Ajouté`, `Modifié`, `Déprécié`, `Retiré
   d'écran ([#85](https://github.com/Doud75/Setly/issues/85)).
 - Une énergie optionnelle (calme, modéré, intense) sur les chansons, affichée et filtrable dans la
   bibliothèque ([#90](https://github.com/Doud75/Setly/issues/90)).
+- Les modales s'utilisent au clavier et avec un lecteur d'écran : le focus y entre à l'ouverture, `Tab` y
+  reste, Échap les ferme, le focus revient ensuite à l'élément qui les a ouvertes, et leur titre est annoncé.
+  Une modale ouverte se ferme quand on change de page
+  ([#83](https://github.com/Doud75/Setly/issues/83)).
 
 ### Modifié
 
