@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"setlist/api/apierror"
 	"setlist/api/middleware"
@@ -46,6 +47,7 @@ func TestMapIdentityError(t *testing.T) {
 		{service.ErrInvalidSignupToken, http.StatusBadRequest, apierror.ErrInvalidSignupToken},
 		{repository.ErrIdentityTaken, http.StatusConflict, apierror.ErrIdentityTaken},
 		{repository.ErrProviderAlreadyLinked, http.StatusConflict, apierror.ErrProviderAlreadyLinked},
+		{repository.ErrSessionOutdated, http.StatusUnauthorized, apierror.ErrSessionOutdated},
 		{repository.ErrLastLoginMethod, http.StatusConflict, apierror.ErrLastLoginMethod},
 		{repository.ErrIdentityNotFound, http.StatusNotFound, apierror.ErrNotFound},
 		{repository.ErrDuplicateUsername, http.StatusConflict, apierror.ErrUsernameTaken},
@@ -179,6 +181,37 @@ func TestIdentityHandler_JSONContract(t *testing.T) {
 	}
 	if methods["has_password"] != false || identity["email"] != email {
 		t.Errorf("moyens de connexion = %v", methods)
+	}
+}
+
+func TestIdentityHandler_LinkGoogle_SessionIssuedAt(t *testing.T) {
+	client := redis.NewClient(&redis.Options{Addr: miniredis.RunT(t).Addr()})
+	defer client.Close()
+	ctrl := gomock.NewController(t)
+	users := mocks.NewMockUserRepository(ctrl)
+	users.EXPECT().FindUserByID(gomock.Any(), 1).Return(model.User{ID: 1}, nil)
+	identities := mocks.NewMockUserIdentityRepository(ctrl)
+	h := IdentityHandler{IdentityService: service.IdentityService{
+		Users: service.UserService{UserRepo: users}, Identities: identities, Google: stubGoogle{}, Redis: client,
+	}}
+	issuedAt := time.Now().Add(-time.Minute)
+	identities.EXPECT().Link(gomock.Any(), 1, gomock.Any(), issuedAt).Return(repository.ErrSessionOutdated)
+
+	post := func(next HandlerFunc, body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body))
+		ctx := context.WithValue(req.Context(), middleware.UserIDKey, 1)
+		req = req.WithContext(context.WithValue(ctx, middleware.SessionIssuedAtKey, issuedAt))
+		rec := httptest.NewRecorder()
+		Wrap(next).ServeHTTP(rec, req)
+		return rec
+	}
+	var start service.OAuthStartResponse
+	if err := json.NewDecoder(post(h.StartGoogleLink, "{}").Body).Decode(&start); err != nil {
+		t.Fatal(err)
+	}
+	rec := post(h.LinkGoogle, `{"code":"c","state":"`+start.State+`"}`)
+	if rec.Code != http.StatusUnauthorized || errorCode(t, rec) != apierror.ErrSessionOutdated {
+		t.Errorf("obtenu %d %s", rec.Code, rec.Body)
 	}
 }
 

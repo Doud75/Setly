@@ -1,5 +1,8 @@
 // Remplace `$app/navigation`, que Vitest ne sait pas résoudre.
 import { onMount } from 'svelte';
+import { vi } from 'vitest';
+
+export const invalidateAll = vi.fn(async () => {});
 
 const callbacks = new Set<() => void>();
 

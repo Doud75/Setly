@@ -45,6 +45,8 @@ Chaque refresh remplace le `refresh_token` utilisé par un nouveau. Une session 
 
 Le backend tolère un token déjà remplacé pendant **60 secondes**, ce qui couvre les refresh concurrents, y compris si le frontend tourne un jour sur plusieurs réplicas. Passé ce délai, il répond 401.
 
+Changer de mot de passe ferme **toutes les sessions** du compte et en ouvre une nouvelle pour l'appareil qui fait la demande. Les autres ne peuvent plus rien changer au compte ni aux membres des groupes, et perdent tout accès à l'expiration de leur JWT, en **30 minutes** au plus.
+
 > Le frontend (`frontend/src/hooks.server.ts`) garde en plus un **single-flight en mémoire process** : pour un même `refresh_token`, un seul appel `/auth/refresh` est émis et son résultat est partagé/caché (~60 s) entre toutes les requêtes concurrentes. Il reste utile pour ne pas créer de sessions en trop, car chaque refresh pendant le délai de grâce en ouvre une qui compte dans la limite de 10. Il n'est valable qu'au sein d'**un seul conteneur Node** : avec plusieurs réplicas, l'authentification continuerait de fonctionner, mais avec quelques sessions superflues.
 
 ## 🚀 Démarrage Rapide
@@ -93,6 +95,32 @@ GOOGLE_REDIRECT_URL=http://localhost:4000/auth/google/callback
 Redis est nécessaire à cette connexion. En production, ces variables vont dans le `.env` du serveur, lu par le backend et le frontend.
 
 > Désactiver Google après coup bloque les comptes qui n'ont pas défini de mot de passe.
+
+#### Envoi d'emails (facultatif)
+
+Les membres peuvent ajouter une adresse email à leur compte, confirmée par un lien. Elle servira à récupérer un compte dont le mot de passe est oublié ([#148](https://github.com/Doud75/Setly/issues/148)). Sans configuration complète, l'interface n'en parle pas et tout le reste fonctionne.
+
+```bash
+SMTP_HOST=<serveur du service d'envoi>
+SMTP_PORT=587
+SMTP_USERNAME=<identifiant>
+SMTP_PASSWORD=<mot de passe>
+SMTP_FROM="Setly <ne-pas-repondre@votre-domaine>"
+ORIGIN=https://votre-domaine
+```
+
+*   La connexion est toujours chiffrée, avec un certificat valide : TLS direct sur le port 465, STARTTLS obligatoire sur les autres.
+*   `ORIGIN` est l'adresse publique du site, celle des liens dans les emails.
+*   Redis est nécessaire : il compte les envois et les essais de mot de passe.
+*   En production, ces variables vont dans le `.env` du serveur, lu par le backend et le frontend.
+*   Une valeur invalide désactive aussi les emails : le backend démarre normalement et l'indique dans une ligne `[email]`. L'interface suit ce que le backend a réellement activé.
+*   Au plus 200 emails de confirmation partent par heure. Une ligne `[email] limite totale` apparaît dans les journaux quand ce nombre est atteint.
+
+Avant d'activer l'envoi en production, le mainteneur doit :
+
+1.  **Choisir un service d'envoi** compatible SMTP avec authentification, et vérifier où il héberge les données et ses quotas.
+2.  **Configurer le DNS du domaine** d'envoi avec les enregistrements donnés par ce service : SPF, DKIM et DMARC. Sans eux, les emails finissent en spam ou sont refusés.
+3.  **Mettre à jour la politique de confidentialité** : adresse email facultative, utilisée seulement pour la récupération du compte et les avertissements de sécurité, transmise au service d'envoi, et supprimable depuis « Mon Compte ».
 
 ### 2. Lancer l'environnement de développement
 

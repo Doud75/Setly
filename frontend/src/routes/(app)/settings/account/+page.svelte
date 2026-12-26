@@ -3,6 +3,7 @@
     import Button from '$lib/components/ui/Button.svelte';
     import { enhance } from '$app/forms';
     import ApiTokensSection from '$lib/components/account/ApiTokensSection.svelte';
+    import EmailSection from '$lib/components/account/EmailSection.svelte';
     import LoginMethodsSection from '$lib/components/account/LoginMethodsSection.svelte';
     import { page } from '$app/state';
     import { googleMessage } from '$lib/googleMessages';
@@ -14,6 +15,15 @@
 
     // Moyens de connexion inconnus : le formulaire habituel, que le backend contrôle.
     let hasPassword = $derived(data.loginMethods?.has_password ?? true);
+
+    // Google désactivé, ce compte lié ne permet plus de se connecter.
+    let linkedGoogle = $derived(
+        data.googleEnabled
+            ? data.loginMethods?.identities.find((identity) => identity.provider === 'google')
+            : undefined
+    );
+
+    let recoveryEmail = $derived(data.emailStatus?.email || data.emailStatus?.pending_email);
 
     // `?google=` reste dans l'URL : il ne décrit plus rien après une action sur la page.
     let googleStatus = $derived.by(() => {
@@ -37,8 +47,33 @@
             {hasPassword ? 'Changer de mot de passe' : 'Définir un mot de passe'}
         </h2>
         <p class="mt-1 text-sm text-slate-500 dark:text-slate-400">
-            Vos tokens d'accès API seront révoqués : il faudra en créer de nouveaux.
+            Vos autres appareils seront déconnectés. Vos tokens d'accès API seront révoqués : il faudra en
+            créer de nouveaux.
         </p>
+        {#if linkedGoogle}
+            <p class="mt-3 rounded-md bg-amber-50 p-3 text-sm break-words text-amber-800 dark:bg-amber-900/20 dark:text-amber-300">
+                Le compte Google {#if linkedGoogle.email}<strong>{linkedGoogle.email}</strong>{:else}lié{/if} pourra
+                toujours se connecter à ce compte Setly après le changement. S'il n'est pas à vous,
+                <a href="#login-methods" class="font-semibold underline">déliez-le</a>{hasPassword
+                    ? '.'
+                    : ' dès que votre mot de passe est défini.'}
+            </p>
+        {/if}
+        {#if recoveryEmail}
+            <p class="mt-3 rounded-md bg-amber-50 p-3 text-sm break-words text-amber-800 dark:bg-amber-900/20 dark:text-amber-300">
+                {#if data.emailStatus?.email}
+                    L'adresse email <strong class="break-all">{data.emailStatus.email}</strong> restera liée à ce compte
+                    Setly après le changement.
+                {/if}
+                {#if data.emailStatus?.pending_email}
+                    La confirmation de l'adresse email
+                    <strong class="break-all">{data.emailStatus.pending_email}</strong> sera annulée : il faudra la
+                    redemander.
+                {/if}
+                Si une adresse affichée ici n'est pas à vous,
+                <a href="#email" class="font-semibold underline">retirez-la</a>.
+            </p>
+        {/if}
         <form
                 method="POST"
                 action={hasPassword ? '?/changePassword' : '?/setPassword'}
@@ -94,6 +129,15 @@
 
     {#if data.googleEnabled}
         <LoginMethodsSection methods={data.loginMethods} message={googleStatus} error={form?.unlinkError} />
+    {/if}
+
+    {#if data.emailEnabled}
+        <EmailSection
+                status={data.emailStatus}
+                {hasPassword}
+                message={form?.emailMessage}
+                error={form?.emailError}
+        />
     {/if}
 
     <ApiTokensSection

@@ -10,6 +10,15 @@ import (
 
 type UserHandler struct {
 	UserService service.UserService
+	// ClientIP retourne l'adresse du client. Nécessaire si UserService.Email est défini.
+	ClientIP func(*http.Request) string
+}
+
+// UpdatePasswordResponse porte la nouvelle session de l'appareil, ou null si toutes les
+// sessions ont été fermées sans en ouvrir une.
+type UpdatePasswordResponse struct {
+	Message string                `json:"message"`
+	Session *service.AuthResponse `json:"session"`
 }
 
 // mapUserError translates the user service's sentinel errors into typed API
@@ -23,6 +32,8 @@ func mapUserError(err error, operation string) error {
 		return apierror.InvalidCredentials()
 	case errors.Is(err, service.ErrWrongCurrentPassword):
 		return apierror.WrongCurrentPassword()
+	case errors.Is(err, service.ErrTooManyAttempts):
+		return apierror.TooManyPasswordAttempts()
 	case errors.Is(err, service.ErrUserNotFound):
 		return apierror.NotFound("Utilisateur")
 	case errors.As(err, &ve):
@@ -39,6 +50,10 @@ func (h UserHandler) Signup(w http.ResponseWriter, r *http.Request) error {
 	payload, err := DecodeJSON[service.AuthPayload](r)
 	if err != nil {
 		return err
+	}
+
+	if h.ClientIP != nil {
+		payload.ClientIP = h.ClientIP(r)
 	}
 
 	response, err := h.UserService.Signup(r.Context(), payload)
@@ -80,10 +95,13 @@ func (h UserHandler) UpdatePassword(w http.ResponseWriter, r *http.Request) erro
 		return apierror.InvalidRequest("Le nouveau mot de passe ne peut pas être vide.")
 	}
 
-	if err := h.UserService.UpdatePassword(r.Context(), userID, payload); err != nil {
+	session, err := h.UserService.UpdatePassword(r.Context(), userID, payload)
+	if err != nil {
 		return mapUserError(err, "mise à jour du mot de passe")
 	}
 
-	RespondOK(w, map[string]string{"message": "Mot de passe mis à jour avec succès."})
+	// Peut porter une session : aucun cache ne doit la garder.
+	w.Header().Set("Cache-Control", "no-store")
+	RespondOK(w, UpdatePasswordResponse{Message: "Mot de passe mis à jour avec succès.", Session: session})
 	return nil
 }

@@ -14,6 +14,10 @@ Les catégories utilisées sont : `Ajouté`, `Modifié`, `Déprécié`, `Retiré
 
 ### Ajouté
 
+- Adresse email facultative : chaque membre peut en ajouter une à l'inscription ou depuis « Mon Compte », et la
+  confirme avec un lien valable 24 heures. Elle servira à récupérer un compte dont le mot de passe est oublié.
+  Désactivée tant que les variables `SMTP_*` ne sont pas renseignées
+  ([#147](https://github.com/Doud75/Setly/issues/147)).
 - Connexion avec Google : créer un compte sans mot de passe, se connecter, et lier ou délier Google depuis
   « Mon Compte », en confirmant son mot de passe. Un compte créé avec Google peut ensuite en définir un. Désactivée tant que les
   variables `GOOGLE_*` ne sont pas renseignées
@@ -27,6 +31,8 @@ Les catégories utilisées sont : `Ajouté`, `Modifié`, `Déprécié`, `Retiré
   d'écran ([#85](https://github.com/Doud75/Setly/issues/85)).
 - Une énergie optionnelle (calme, modéré, intense) sur les chansons, affichée et filtrable dans la
   bibliothèque ([#90](https://github.com/Doud75/Setly/issues/90)).
+- Les administrateurs invitent un compte existant par son nom depuis la page des membres, y voient les
+  invitations en attente et peuvent les annuler ([#149](https://github.com/Doud75/Setly/issues/149)).
 - Les modales s'utilisent au clavier et avec un lecteur d'écran : le focus y entre à l'ouverture, `Tab` y
   reste, Échap les ferme, le focus revient ensuite à l'élément qui les a ouvertes, et leur titre est annoncé.
   Une modale ouverte se ferme quand on change de page
@@ -34,11 +40,18 @@ Les catégories utilisées sont : `Ajouté`, `Modifié`, `Déprécié`, `Retiré
 
 ### Modifié
 
+- Inviter un compte existant par son nom d'utilisateur ne l'ajoute plus directement au groupe : la personne
+  accepte ou refuse l'invitation depuis « Mes Groupes »
+  ([#149](https://github.com/Doud75/Setly/issues/149)).
 - Tous les workflows GitHub Actions s'exécutent sur `ubuntu-24.04`, déploiement compris, au lieu de suivre
   `ubuntu-latest` et ses changements d'OS ([#128](https://github.com/Doud75/Setly/issues/128)).
 
 ### Corrigé
 
+- Quitter un groupe depuis « Mes Groupes » quitte bien le groupe choisi, et non le groupe actif
+  ([#155](https://github.com/Doud75/Setly/issues/155)).
+- Le tableau de bord affiche la liste à jour des groupes après avoir quitté l'un d'eux
+  ([#149](https://github.com/Doud75/Setly/issues/149)).
 - La connexion, l'inscription et la modification d'une chanson refusent de renvoyer vers un autre site
   après un lien piégé (`redirectTo=//autre-site`) ([#95](https://github.com/Doud75/Setly/issues/95)).
 - Utiliser Setly sur un appareil ne déconnecte plus les autres : chaque renouvellement de session remplace
@@ -47,6 +60,13 @@ Les catégories utilisées sont : `Ajouté`, `Modifié`, `Déprécié`, `Retiré
 
 ### Sécurité
 
+- Changer de mot de passe limite les essais du mot de passe actuel : après 5 erreurs, le compte attend
+  15 minutes. Lier ou délier Google et modifier son email utilisent le même compteur
+  ([#152](https://github.com/Doud75/Setly/issues/152)).
+- Changer de mot de passe déconnecte tous les autres appareils, au lieu de leur laisser leur session jusqu'à
+  180 jours. Un appareil déconnecté peut encore utiliser les setlists, chansons et interludes pendant 30 minutes
+  au plus, mais ne peut plus rien changer au compte ni aux membres des groupes. « Mon Compte » prévient aussi
+  qu'un compte Google lié permet toujours de se connecter ([#144](https://github.com/Doud75/Setly/issues/144)).
 - Le backend passe à Go 1.26.12, qui corrige trois vulnérabilités de la bibliothèque standard
   (GO-2026-7049, GO-2026-7051, GO-2026-7052).
 - Mise à jour de `dompurify` (3.5.2) pour corriger la vulnérabilité CVE-2026-144292.

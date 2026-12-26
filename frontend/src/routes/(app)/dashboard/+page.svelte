@@ -1,12 +1,16 @@
 <script lang="ts">
     import { enhance } from '$app/forms';
     import { page } from '$app/stores';
+    import ReceivedInvitations from '$lib/components/invitation/ReceivedInvitations.svelte';
     import Modal from '$lib/components/ui/Modal.svelte';
     import type { ActionData, PageData } from './$types';
 
     let { data, form }: { data: PageData; form: ActionData } = $props();
 
-    let localBands = $state(data.bands.map((b: typeof data.bands[0]) => ({ ...b })));
+    // `loadedBands` ne change qu'au rechargement des groupes : `localBands` les suit
+    // alors, et garde d'ici là le groupe par défaut choisi par `optimisticSetDefault`.
+    const loadedBands = $derived(data.bands);
+    let localBands = $derived(loadedBands);
 
     let isModalOpen = $state(false);
     let bandName = $state('');
@@ -89,6 +93,14 @@
             Groupe par défaut mis à jour — il sera activé à la prochaine connexion.
         </div>
     {/if}
+
+    {#if form?.invitationError}
+        <div role="alert" class="mb-6 rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700 dark:bg-red-900/20 dark:text-red-400">
+            {form.invitationError}
+        </div>
+    {/if}
+
+    <ReceivedInvitations invitations={data.invitations} />
 
     {#if data.bands.length === 0}
         <div class="rounded-xl border-2 border-dashed border-slate-300 p-16 text-center dark:border-slate-700">

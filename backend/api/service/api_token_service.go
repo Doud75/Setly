@@ -41,7 +41,9 @@ type CreatedAPIToken struct {
 	Token string `json:"token"`
 }
 
-func (s APITokenService) Create(ctx context.Context, userID int, payload CreateAPITokenPayload) (*CreatedAPIToken, error) {
+// Create reçoit la date d'émission de la session qui fait la demande : le dépôt refuse
+// celles d'avant le dernier changement de mot de passe (repository.ErrSessionOutdated).
+func (s APITokenService) Create(ctx context.Context, userID int, sessionIssuedAt time.Time, payload CreateAPITokenPayload) (*CreatedAPIToken, error) {
 	name := SanitizeString(payload.Name)
 	if name == "" {
 		return nil, &ValidationError{Msg: "le nom du token est requis"}
@@ -81,7 +83,7 @@ func (s APITokenService) Create(ctx context.Context, userID int, payload CreateA
 		Scopes:    scopes,
 		ExpiresAt: expiresAt,
 	}
-	if err := s.APITokenRepo.Create(ctx, &token); err != nil {
+	if err := s.APITokenRepo.Create(ctx, &token, sessionIssuedAt); err != nil {
 		return nil, err
 	}
 

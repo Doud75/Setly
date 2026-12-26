@@ -2,7 +2,7 @@ import type { PageLoad } from './$types';
 import { error, redirect } from '@sveltejs/kit';
 import type { BandMember } from '$lib/types';
 
-export const load: PageLoad = async ({ fetch, parent }) => {
+export const load: PageLoad = async ({ fetch, parent, data }) => {
     const { user, activeBandId } = await parent();
 
     if (user?.role !== 'admin') {
@@ -17,5 +17,5 @@ export const load: PageLoad = async ({ fetch, parent }) => {
     if (!res.ok) throw error(res.status, 'Failed to fetch members.');
 
     const members: BandMember[] = await res.json();
-    return { members };
+    return { members, invitations: data.invitations };
 };

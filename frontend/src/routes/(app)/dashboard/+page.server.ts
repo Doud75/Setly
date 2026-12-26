@@ -1,25 +1,34 @@
 import { fail, redirect } from '@sveltejs/kit';
+import { requireCurrentSession, withCurrentSession } from '$lib/server/currentSession';
+import { activateJoinedBand, loadInvitations } from '$lib/server/invitations';
 import { SESSION_COOKIE_MAX_AGE } from '$lib/server/session';
+import type { ReceivedInvitation } from '$lib/types';
 import type { Actions, PageServerLoad } from './$types';
 
-export const load: PageServerLoad = async ({ fetch, locals }) => {
+export const load: PageServerLoad = async ({ fetch, locals, url }) => {
     if (!locals.user) {
         throw redirect(303, '/login');
     }
 
-    const res = await fetch('/api/user/bands');
+    const [res, invitations] = await Promise.all([
+        fetch('/api/user/bands'),
+        withCurrentSession({ fetch, url }, (fetch) =>
+            loadInvitations<ReceivedInvitation>(fetch, '/api/user/invitations')
+        )
+    ]);
     if (!res.ok) {
-        return { bands: [] };
+        return { bands: [], invitations };
     }
     const bands = await res.json();
 
     return {
         bands,
+        invitations,
         activeBandId: locals.activeBandId
     };
 };
 
-export const actions: Actions = {
+export const actions = requireCurrentSession({
     createBand: async ({ request, fetch, cookies }) => {
         const formData = await request.formData();
         const name = formData.get('name')?.toString()?.trim() ?? '';
@@ -94,6 +103,44 @@ export const actions: Actions = {
         return { setDefaultSuccess: true, bandId: parseInt(bandId) };
     },
 
+    acceptInvitation: async ({ request, fetch, cookies }) => {
+        const formData = await request.formData();
+        const invitationId = Number(formData.get('invitationId'));
+
+        if (!invitationId) return fail(400, { invitationError: 'Invitation manquante.' });
+
+        const res = await fetch(`/api/user/invitations/${invitationId}/accept`, { method: 'POST' });
+
+        // Pas un `fail` : la page doit se recharger pour retirer l'invitation annulée.
+        if (res.status === 404) {
+            return { invitationError: "Cette invitation n'est plus disponible." };
+        }
+        if (!res.ok) {
+            return fail(res.status, { invitationError: "Impossible d'accepter l'invitation. Réessayez." });
+        }
+
+        const joined = await res.json();
+        activateJoinedBand(cookies, { id: joined.band_id, name: joined.band_name });
+
+        throw redirect(303, '/');
+    },
+
+    declineInvitation: async ({ request, fetch }) => {
+        const formData = await request.formData();
+        const invitationId = Number(formData.get('invitationId'));
+
+        if (!invitationId) return fail(400, { invitationError: 'Invitation manquante.' });
+
+        const res = await fetch(`/api/user/invitations/${invitationId}`, { method: 'DELETE' });
+
+        // 404 : l'invitation a déjà disparu, il n'y a plus rien à refuser.
+        if (!res.ok && res.status !== 404) {
+            return fail(res.status, { invitationError: "Impossible de refuser l'invitation. Réessayez." });
+        }
+
+        return { invitationDeclined: true };
+    },
+
     leaveBand: async ({ request, fetch, cookies }) => {
         const formData = await request.formData();
         const bandId = formData.get('bandId')?.toString();
@@ -135,4 +182,4 @@ export const actions: Actions = {
 
         throw redirect(303, `/dashboard?left=${encodeURIComponent(bandName)}`);
     }
-};
+} satisfies Actions);

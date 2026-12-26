@@ -41,7 +41,7 @@
                 "signup"
               ]
             },
-            "description": "Crée un compte **et** son premier groupe. Retourne `token`, `refresh_token` et la liste des groupes.\n\nRoute soumise au rate limiting (`RATE_LIMIT_ENABLED`).\n\nLe script de test enregistre le token et le `bandId` — c'est la requête à lancer en premier sur une base vierge.",
+            "description": "Crée un compte **et** son premier groupe. Retourne `token`, `refresh_token` et la liste des groupes.\n\nRoute soumise au rate limiting (`RATE_LIMIT_ENABLED`).\n\nLe script de test enregistre le token et le `bandId` — c'est la requête à lancer en premier sur une base vierge.\n\n`email` est facultatif, et ignoré si l'envoi d'emails n'est pas configuré.",
             "auth": {
               "type": "noauth"
             },
@@ -320,6 +320,44 @@
             }
           },
           "response": []
+        },
+        {
+          "name": "Email : confirmer",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/email/confirm",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "email",
+                "confirm"
+              ]
+            },
+            "description": "`204`. Le `token` suit le `#` du lien reçu par email. `400` (`INVALID_EMAIL_TOKEN`) si le lien est inconnu, expiré, remplacé ou déjà utilisé, `409` (`EMAIL_TAKEN`) si l'adresse a été confirmée par un autre compte. `404` si l'envoi d'emails n'est pas configuré.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"token\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
         }
       ]
     },
@@ -408,6 +446,21 @@
         },
         {
           "name": "Changer de mot de passe",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const { session } = pm.response.json();",
+                  "if (session) {",
+                  "    pm.collectionVariables.set('token', session.token);",
+                  "    pm.collectionVariables.set('refreshToken', session.refresh_token);",
+                  "}"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "PUT",
             "header": [
@@ -427,10 +480,10 @@
                 "password"
               ]
             },
-            "description": "Le mot de passe actuel est vérifié ; le nouveau ne peut pas être vide.\n\n⚠️ Si tu lances cette requête, pense à mettre à jour la variable `password`.",
+            "description": "Le mot de passe actuel est vérifié ; le nouveau ne peut pas être vide. Un compte sans mot de passe omet `current_password`.\n\nToutes les sessions du compte sont fermées et ses tokens d'accès révoqués. Avec un `refresh_token` valide de ce compte, la réponse contient la nouvelle session (`session`) et le script de test met à jour `token` et `refreshToken`. Sinon `session` vaut `null` : relance **Connexion**. Les routes de compte et de groupe fermées aux tokens d'accès personnels refusent ensuite les anciens JWT (`401`, code `SESSION_OUTDATED`).\n\n⚠️ Si tu lances cette requête, pense à mettre à jour la variable `password`.",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"current_password\": \"{{password}}\",\n  \"new_password\": \"nouveauMotDePasse123\"\n}",
+              "raw": "{\n  \"current_password\": \"{{password}}\",\n  \"new_password\": \"nouveauMotDePasse123\",\n  \"refresh_token\": \"{{refreshToken}}\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -653,6 +706,115 @@
             }
           },
           "response": []
+        },
+        {
+          "name": "Lire mon email",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/user/email",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "user",
+                "email"
+              ]
+            },
+            "description": "Retourne `email` (confirmé) et `pending_email` (en attente), ou `null`. `404` si l'envoi d'emails n'est pas configuré."
+          },
+          "response": []
+        },
+        {
+          "name": "Ajouter ou changer mon email",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/user/email",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "user",
+                "email"
+              ]
+            },
+            "description": "`201` avec `sent` : `false` si l'envoi a échoué, la demande étant quand même enregistrée. La réponse ne dit pas si l'adresse est déjà utilisée. `429` au-delà des limites d'envoi, sauf celle par destinataire : la réponse est alors la même, mais aucun email ne part et la demande précédente reste valable. La réponse prend au moins 2 secondes. Le mot de passe actuel est exigé si le compte en a un : `401` s'il est faux, `429` après 5 échecs en 15 minutes. `404` si l'envoi d'emails n'est pas configuré.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"\",\n  \"current_password\": \"{{password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Renvoyer la confirmation",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/user/email/resend",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "user",
+                "email",
+                "resend"
+              ]
+            },
+            "description": "Même réponse que l'ajout, sans mot de passe. Le lien précédent n'est plus valable. `404` si aucune adresse n'est en attente. `404` si l'envoi d'emails n'est pas configuré."
+          },
+          "response": []
+        },
+        {
+          "name": "Retirer mon email",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/user/email",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "user",
+                "email"
+              ]
+            },
+            "description": "`204`. Supprime l'adresse confirmée et la demande en attente. Le mot de passe actuel est exigé si le compte en a un : `401` s'il est faux, `429` après 5 échecs en 15 minutes. `404` si l'envoi d'emails n'est pas configuré.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"current_password\": \"{{password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
         }
       ]
     },
@@ -771,7 +933,7 @@
                 "members"
               ]
             },
-            "description": "Crée le compte s'il n'existe pas encore, sinon rattache l'utilisateur existant au groupe.\n\n`password` n'est requis que pour un nouveau compte — remplace le placeholder par un mot de passe réel avant d'envoyer la requête, ne le commite pas.\n\n**Réservé aux admins du groupe.**",
+            "description": "Crée le compte s'il n'existe pas encore et l'ajoute au groupe (`status` vaut `added`). Un compte existant reçoit une invitation en attente (`status` vaut `invited`) et ne rejoint le groupe qu'après l'avoir acceptée.\n\n`password` n'est requis que pour un nouveau compte (sans lui : `400`, code `PASSWORD_REQUIRED`) — remplace le placeholder par un mot de passe réel avant d'envoyer la requête, ne le commite pas.\n\n**Réservé aux admins du groupe.**",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"username\": \"nouveauMembre\",\n  \"password\": \"REMPLACE_MOI\"\n}",
@@ -878,7 +1040,7 @@
     },
     {
       "name": "Invitations",
-      "description": "Liens d'invitation à durée limitée pour rejoindre un groupe.",
+      "description": "Liens d'invitation à durée limitée, et invitations nominatives de comptes existants.",
       "item": [
         {
           "name": "Créer une invitation (admin)",
@@ -988,6 +1150,148 @@
               }
             }
           ]
+        },
+        {
+          "name": "Lister les invitations du groupe (admin)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Band-ID",
+                "value": "{{bandId}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/bands/{{bandId}}/member-invitations",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "bands",
+                "{{bandId}}",
+                "member-invitations"
+              ]
+            },
+            "description": "Comptes invités qui n'ont pas encore répondu : nom d'utilisateur et date. Le script enregistre la première invitation dans `memberInvitationId`.\n\n**Réservé aux admins du groupe.**"
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const res = pm.response.json();",
+                  "if (Array.isArray(res) && res.length > 0) { pm.collectionVariables.set('memberInvitationId', res[0].id); }",
+                  "pm.test('Liste récupérée', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Annuler une invitation (admin)",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "X-Band-ID",
+                "value": "{{bandId}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/bands/{{bandId}}/member-invitations/{{memberInvitationId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "bands",
+                "{{bandId}}",
+                "member-invitations",
+                "{{memberInvitationId}}"
+              ]
+            },
+            "description": "`404` si l'invitation n'est plus en attente ou vient d'un autre groupe.\n\n**Réservé aux admins du groupe.**"
+          },
+          "response": []
+        },
+        {
+          "name": "Lister mes invitations",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/user/invitations",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "user",
+                "invitations"
+              ]
+            },
+            "description": "Invitations en attente de l'utilisateur **connecté** : nom du groupe et de l'admin qui invite (`null` si ce compte n'existe plus). Le script enregistre la première dans `memberInvitationId`."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const res = pm.response.json();",
+                  "if (Array.isArray(res) && res.length > 0) { pm.collectionVariables.set('memberInvitationId', res[0].id); }",
+                  "pm.test('Liste récupérée', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Accepter une invitation reçue",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/user/invitations/{{memberInvitationId}}/accept",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "user",
+                "invitations",
+                "{{memberInvitationId}}",
+                "accept"
+              ]
+            },
+            "description": "Ajoute l'utilisateur **connecté** au groupe avec le rôle `member`. `404` si l'invitation n'existe pas ou s'adresse à un autre compte."
+          },
+          "response": []
+        },
+        {
+          "name": "Refuser une invitation reçue",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/user/invitations/{{memberInvitationId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "user",
+                "invitations",
+                "{{memberInvitationId}}"
+              ]
+            },
+            "description": "`404` si l'invitation n'existe pas ou s'adresse à un autre compte."
+          },
+          "response": []
         }
       ]
     },
@@ -1743,6 +2047,28 @@
               }
             }
           ]
+        },
+        {
+          "name": "Fonctionnalités activées",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/features",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "features"
+              ]
+            },
+            "description": "`email` : vrai si l'envoi d'emails est configuré et valide.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
         }
       ]
     }
@@ -1810,6 +2136,11 @@
     },
     {
       "key": "apiTokenId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "memberInvitationId",
       "value": "",
       "type": "string"
     }

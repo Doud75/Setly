@@ -101,7 +101,7 @@ func TestMapBandError(t *testing.T) {
 		{"invalid role -> 400", service.ErrInvalidRole, http.StatusBadRequest, apierror.ErrValidationFailed},
 		{"not a member -> 400", service.ErrNotBandMember, http.StatusBadRequest, apierror.ErrInvalidRequest},
 		{"band name required -> 400", service.ErrBandNameRequired, http.StatusBadRequest, apierror.ErrValidationFailed},
-		{"password required -> 400", service.ErrUserPasswordRequired, http.StatusBadRequest, apierror.ErrValidationFailed},
+		{"password required -> 400", service.ErrUserPasswordRequired, http.StatusBadRequest, apierror.ErrPasswordRequired},
 		{"band not found -> 404", service.ErrBandNotFoundOrNotMember, http.StatusNotFound, apierror.ErrNotFound},
 		{"validation error -> 400", &service.ValidationError{Msg: "le nom d'utilisateur est requis"}, http.StatusBadRequest, apierror.ErrValidationFailed},
 		{"unexpected error -> 500", errors.New("db down"), http.StatusInternalServerError, apierror.ErrInternal},

@@ -76,6 +76,20 @@ export type BandMember = {
     role: string;
 };
 
+/** Invitation vue par la personne invitée. `invited_by` est nul si ce compte n'existe plus. */
+export type ReceivedInvitation = {
+    id: number;
+    band_name: string;
+    invited_by: string | null;
+};
+
+/** Invitation en attente vue par les admins du groupe. */
+export type PendingInvitation = {
+    id: number;
+    username: string;
+    created_at: string;
+};
+
 export type ApiError = {
     error: string;
     code?: string;
@@ -97,4 +111,10 @@ export type CreatedApiToken = ApiToken & { token: string };
 export type LoginMethods = {
     has_password: boolean;
     identities: { provider: string; email: string | null; created_at: string }[];
+};
+
+// `email` est confirmé ; `pending_email` attend un clic sur le lien envoyé.
+export type EmailStatus = {
+    email: string | null;
+    pending_email: string | null;
 };

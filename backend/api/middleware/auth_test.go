@@ -1,14 +1,19 @@
 package middleware
 
 import (
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 	"time"
 
+	"setlist/api/apierror"
+	"setlist/api/repository/mocks"
 	"setlist/auth"
 
 	"github.com/golang-jwt/jwt/v5"
+	"github.com/jackc/pgx/v5"
+	"go.uber.org/mock/gomock"
 )
 
 const testJWTSecret = "testsecret"
@@ -24,7 +29,9 @@ func serveWithAuth(t *testing.T, authHeader string) (reached bool, status int) {
 		w.WriteHeader(http.StatusOK)
 	})
 
-	handler := JWTAuthUserOnly(testJWTSecret, PATAuth{})(DenyPAT, next)
+	users := mocks.NewMockUserRepository(gomock.NewController(t))
+	users.EXPECT().GetPasswordChangedAt(gomock.Any(), 1).Return(nil, nil).AnyTimes()
+	handler := JWTAuthUserOnly(testJWTSecret, users, PATAuth{})(DenyPAT, next)
 
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
 	if authHeader != "" {
@@ -89,5 +96,42 @@ func TestValidateJWT_RejectsWrongSecret(t *testing.T) {
 	}
 	if status != http.StatusUnauthorized {
 		t.Errorf("expected status %d, got %d", http.StatusUnauthorized, status)
+	}
+}
+
+func TestDenyPAT_RequiresCurrentSession(t *testing.T) {
+	token, err := auth.GenerateJWT(testJWTSecret, patUserID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	withoutDate, err := jwt.NewWithClaims(jwt.SigningMethodHS256, auth.JWTClaims{UserID: patUserID}).SignedString([]byte(testJWTSecret))
+	if err != nil {
+		t.Fatal(err)
+	}
+	past, future := new(time.Now().Add(-time.Minute)), new(time.Now().Add(time.Minute))
+
+	for name, tt := range map[string]struct {
+		token      string
+		changedAt  *time.Time
+		err        error
+		wantStatus int
+		wantCode   string
+	}{
+		"jamais changé":            {token, nil, nil, 200, ""},
+		"JWT postérieur":           {token, past, nil, 200, ""},
+		"JWT antérieur":            {token, future, nil, 401, apierror.ErrSessionOutdated},
+		"JWT sans date":            {withoutDate, past, nil, 401, apierror.ErrSessionOutdated},
+		"compte supprimé":          {token, nil, pgx.ErrNoRows, 401, apierror.ErrUnauthorized},
+		"base de données en panne": {token, nil, errors.New("db down"), 500, apierror.ErrInternal},
+	} {
+		t.Run(name, func(t *testing.T) {
+			users := mocks.NewMockUserRepository(gomock.NewController(t))
+			users.EXPECT().GetPasswordChangedAt(gomock.Any(), patUserID).Return(tt.changedAt, tt.err)
+			var reached bool
+			h := JWTAuthUserOnly(testJWTSecret, users, PATAuth{})(DenyPAT, okHandler(&reached))
+			if status, code := call(h, tt.token, ""); status != tt.wantStatus || code != tt.wantCode || reached != (tt.wantStatus == 200) {
+				t.Errorf("obtenu %d %q (atteint %v), attendu %d %q", status, code, reached, tt.wantStatus, tt.wantCode)
+			}
+		})
 	}
 }

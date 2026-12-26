@@ -13,6 +13,7 @@ import (
 	context "context"
 	reflect "reflect"
 	model "setlist/api/model"
+	time "time"
 
 	gomock "go.uber.org/mock/gomock"
 )
@@ -53,6 +54,21 @@ func (m *MockUserRepository) AddUserToBand(ctx context.Context, userID, bandID i
 func (mr *MockUserRepositoryMockRecorder) AddUserToBand(ctx, userID, bandID, role any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AddUserToBand", reflect.TypeOf((*MockUserRepository)(nil).AddUserToBand), ctx, userID, bandID, role)
+}
+
+// ChangePassword mocks base method.
+func (m *MockUserRepository) ChangePassword(ctx context.Context, change model.PasswordChange) (bool, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ChangePassword", ctx, change)
+	ret0, _ := ret[0].(bool)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ChangePassword indicates an expected call of ChangePassword.
+func (mr *MockUserRepositoryMockRecorder) ChangePassword(ctx, change any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ChangePassword", reflect.TypeOf((*MockUserRepository)(nil).ChangePassword), ctx, change)
 }
 
 // CreateBand mocks base method.
@@ -206,6 +222,21 @@ func (mr *MockUserRepositoryMockRecorder) GetMembersByBandID(ctx, bandID any) *g
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetMembersByBandID", reflect.TypeOf((*MockUserRepository)(nil).GetMembersByBandID), ctx, bandID)
 }
 
+// GetPasswordChangedAt mocks base method.
+func (m *MockUserRepository) GetPasswordChangedAt(ctx context.Context, userID int) (*time.Time, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetPasswordChangedAt", ctx, userID)
+	ret0, _ := ret[0].(*time.Time)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetPasswordChangedAt indicates an expected call of GetPasswordChangedAt.
+func (mr *MockUserRepositoryMockRecorder) GetPasswordChangedAt(ctx, userID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetPasswordChangedAt", reflect.TypeOf((*MockUserRepository)(nil).GetPasswordChangedAt), ctx, userID)
+}
+
 // GetUserRoleInBand mocks base method.
 func (m *MockUserRepository) GetUserRoleInBand(ctx context.Context, userID, bandID int) (string, error) {
 	m.ctrl.T.Helper()
@@ -262,34 +293,6 @@ func (m *MockUserRepository) SetDefaultBand(ctx context.Context, userID, bandID 
 func (mr *MockUserRepositoryMockRecorder) SetDefaultBand(ctx, userID, bandID any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetDefaultBand", reflect.TypeOf((*MockUserRepository)(nil).SetDefaultBand), ctx, userID, bandID)
-}
-
-// SetInitialPassword mocks base method.
-func (m *MockUserRepository) SetInitialPassword(ctx context.Context, userID int, newHash string) error {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "SetInitialPassword", ctx, userID, newHash)
-	ret0, _ := ret[0].(error)
-	return ret0
-}
-
-// SetInitialPassword indicates an expected call of SetInitialPassword.
-func (mr *MockUserRepositoryMockRecorder) SetInitialPassword(ctx, userID, newHash any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetInitialPassword", reflect.TypeOf((*MockUserRepository)(nil).SetInitialPassword), ctx, userID, newHash)
-}
-
-// UpdatePassword mocks base method.
-func (m *MockUserRepository) UpdatePassword(ctx context.Context, userID int, newHash string) error {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "UpdatePassword", ctx, userID, newHash)
-	ret0, _ := ret[0].(error)
-	return ret0
-}
-
-// UpdatePassword indicates an expected call of UpdatePassword.
-func (mr *MockUserRepositoryMockRecorder) UpdatePassword(ctx, userID, newHash any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdatePassword", reflect.TypeOf((*MockUserRepository)(nil).UpdatePassword), ctx, userID, newHash)
 }
 
 // UpdateUserRoleInBand mocks base method.

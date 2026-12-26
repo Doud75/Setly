@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"setlist/api/apierror"
 	"setlist/api/middleware"
@@ -15,7 +16,9 @@ import (
 	"setlist/api/repository"
 	"setlist/api/repository/mocks"
 	"setlist/api/service"
+	"setlist/auth"
 
+	"github.com/golang-jwt/jwt/v5"
 	"go.uber.org/mock/gomock"
 )
 
@@ -45,7 +48,7 @@ func errorCode(t *testing.T, rec *httptest.ResponseRecorder) string {
 
 func TestAPITokenHandler_Create(t *testing.T) {
 	h, repo := newAPITokenHandler(t)
-	repo.EXPECT().Create(gomock.Any(), gomock.Any()).Return(nil)
+	repo.EXPECT().Create(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil)
 
 	rec := serveAPIToken(h.Create, http.MethodPost, `{"name":"script","scopes":["songs:read"],"expires_in_days":null}`, "")
 	if rec.Code != http.StatusCreated {
@@ -74,6 +77,55 @@ func TestAPITokenHandler_Create_Invalid(t *testing.T) {
 	rec := serveAPIToken(h.Create, http.MethodPost, `{"name":"script","scopes":["admin"]}`, "")
 	if rec.Code != http.StatusBadRequest || errorCode(t, rec) != apierror.ErrValidationFailed {
 		t.Errorf("obtenu %d %s", rec.Code, rec.Body)
+	}
+}
+
+// Du JWT au dépôt : la date d'émission traverse le middleware, le handler et le service.
+func TestAPITokenHandler_Create_SessionIssuedAt(t *testing.T) {
+	const secret = "testsecret"
+	sign := func(claims auth.JWTClaims) string {
+		claims.UserID = 7
+		claims.ExpiresAt = jwt.NewNumericDate(time.Now().Add(time.Minute))
+		token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString([]byte(secret))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return token
+	}
+	issuedAt := time.Now().Add(-time.Minute).Truncate(time.Microsecond)
+
+	for name, tt := range map[string]struct {
+		token string
+		want  time.Time
+	}{
+		"date précise":      {sign(auth.JWTClaims{IssuedAtMicro: issuedAt.UnixMicro()}), issuedAt},
+		"JWT sans date":     {sign(auth.JWTClaims{}), time.Time{}},
+		"date à la seconde": {sign(auth.JWTClaims{RegisteredClaims: jwt.RegisteredClaims{IssuedAt: jwt.NewNumericDate(issuedAt)}}), issuedAt.Truncate(time.Second)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, repo := newAPITokenHandler(t)
+			var got time.Time
+			repo.EXPECT().Create(gomock.Any(), gomock.Any(), gomock.Any()).
+				DoAndReturn(func(_ context.Context, _ *model.APIToken, sessionIssuedAt time.Time) error {
+					got = sessionIssuedAt
+					return repository.ErrSessionOutdated
+				})
+
+			req := httptest.NewRequest(http.MethodPost, "/api/user/api-tokens", strings.NewReader(`{"name":"script","scopes":["songs:read"]}`))
+			req.Header.Set("Authorization", "Bearer "+tt.token)
+			rec := httptest.NewRecorder()
+			// Le changement a lieu après le contrôle du middleware : c'est le dépôt qui refuse.
+			users := mocks.NewMockUserRepository(gomock.NewController(t))
+			users.EXPECT().GetPasswordChangedAt(gomock.Any(), 7).Return(nil, nil)
+			middleware.JWTAuthUserOnly(secret, users, middleware.PATAuth{})(middleware.DenyPAT, Wrap(h.Create)).ServeHTTP(rec, req)
+
+			if !got.Equal(tt.want) {
+				t.Errorf("date transmise = %v, attendu %v", got, tt.want)
+			}
+			if rec.Code != http.StatusUnauthorized || errorCode(t, rec) != apierror.ErrSessionOutdated {
+				t.Errorf("obtenu %d %s, attendu 401", rec.Code, rec.Body)
+			}
+		})
 	}
 }
 
