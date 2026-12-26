@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"setlist/api/model"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -23,7 +24,7 @@ type UserIdentityRepository interface {
 	FindUserID(ctx context.Context, provider, providerUserID string) (int, error)
 	ListByUserID(ctx context.Context, userID int) ([]model.UserIdentity, error)
 	CreateUserWithIdentity(ctx context.Context, username string, identity model.ExternalIdentity) (model.User, error)
-	Link(ctx context.Context, userID int, identity model.ExternalIdentity) error
+	Link(ctx context.Context, userID int, identity model.ExternalIdentity, sessionIssuedAt time.Time) error
 	Unlink(ctx context.Context, userID int, provider string) error
 }
 
@@ -88,17 +89,27 @@ func (r *PgUserIdentityRepository) CreateUserWithIdentity(ctx context.Context, u
 	return user, nil
 }
 
-func (r *PgUserIdentityRepository) Link(ctx context.Context, userID int, identity model.ExternalIdentity) error {
-	return insertIdentity(ctx, r.DB, userID, identity)
+// Link refuse une session émise avant le dernier changement de mot de passe. Voir
+// requireCurrentSession.
+func (r *PgUserIdentityRepository) Link(ctx context.Context, userID int, identity model.ExternalIdentity, sessionIssuedAt time.Time) error {
+	tx, err := r.DB.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+
+	if err := requireCurrentSession(ctx, tx, userID, sessionIssuedAt); err != nil {
+		return err
+	}
+	if err := insertIdentity(ctx, tx, userID, identity); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 
-type execer interface {
-	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
-}
-
-func insertIdentity(ctx context.Context, db execer, userID int, identity model.ExternalIdentity) error {
+func insertIdentity(ctx context.Context, tx pgx.Tx, userID int, identity model.ExternalIdentity) error {
 	query := `INSERT INTO user_identities (user_id, provider, provider_user_id, email) VALUES ($1, $2, $3, NULLIF($4, ''))`
-	_, err := db.Exec(ctx, query, userID, identity.Provider, identity.ProviderUserID, identity.Email)
+	_, err := tx.Exec(ctx, query, userID, identity.Provider, identity.ProviderUserID, identity.Email)
 
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.Code == "23505" {

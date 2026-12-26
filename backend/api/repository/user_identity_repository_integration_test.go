@@ -5,6 +5,7 @@ import (
 	"errors"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -46,16 +47,16 @@ func TestUserIdentityRepository(t *testing.T) {
 	if _, err := repo.FindUserID(ctx, "google", subject); !errors.Is(err, repository.ErrIdentityNotFound) {
 		t.Errorf("identité inconnue: %v", err)
 	}
-	if err := repo.Link(ctx, owner, external("google", subject)); err != nil {
+	if err := repo.Link(ctx, owner, external("google", subject), time.Now()); err != nil {
 		t.Fatalf("liaison: %v", err)
 	}
 	if found, err := repo.FindUserID(ctx, "google", subject); err != nil || found != owner {
 		t.Errorf("compte trouvé = %d, %v", found, err)
 	}
-	if err := repo.Link(ctx, other, external("google", subject)); !errors.Is(err, repository.ErrIdentityTaken) {
+	if err := repo.Link(ctx, other, external("google", subject), time.Now()); !errors.Is(err, repository.ErrIdentityTaken) {
 		t.Errorf("identité d'un autre compte: %v", err)
 	}
-	if err := repo.Link(ctx, owner, external("google", subject+"-2")); !errors.Is(err, repository.ErrProviderAlreadyLinked) {
+	if err := repo.Link(ctx, owner, external("google", subject+"-2"), time.Now()); !errors.Is(err, repository.ErrProviderAlreadyLinked) {
 		t.Errorf("seconde identité: %v", err)
 	}
 	if list, err := repo.ListByUserID(ctx, owner); err != nil || len(list) != 1 || list[0].Provider != "google" ||
@@ -74,7 +75,7 @@ func TestUserIdentityRepository(t *testing.T) {
 		t.Errorf("liste vide = %+v, %v", list, err)
 	}
 
-	if err := users.SetInitialPassword(ctx, owner, "autre"); !errors.Is(err, repository.ErrPasswordAlreadySet) {
+	if _, err := users.ChangePassword(ctx, model.PasswordChange{UserID: owner, NewHash: "autre"}); !errors.Is(err, repository.ErrPasswordChanged) {
 		t.Errorf("mot de passe existant remplacé: %v", err)
 	}
 }
@@ -106,7 +107,7 @@ func TestUserIdentityRepository_AccountWithoutPassword(t *testing.T) {
 
 	// Refusée même avec des requêtes simultanées et une seconde identité : une seule
 	// des deux peut partir.
-	if err := repo.Link(ctx, user.ID, model.ExternalIdentity{Provider: "autre", ProviderUserID: prefix}); err != nil {
+	if err := repo.Link(ctx, user.ID, model.ExternalIdentity{Provider: "autre", ProviderUserID: prefix}, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	if list, err := repo.ListByUserID(ctx, user.ID); err != nil || len(list) != 2 || list[0].Email != nil || list[1].Email == nil {
@@ -125,10 +126,10 @@ func TestUserIdentityRepository_AccountWithoutPassword(t *testing.T) {
 		t.Errorf("identités restantes = %+v, %v", list, err)
 	}
 
-	if err := users.SetInitialPassword(ctx, user.ID, "nouveau"); err != nil {
+	if _, err := users.ChangePassword(ctx, model.PasswordChange{UserID: user.ID, NewHash: "nouveau"}); err != nil {
 		t.Fatalf("premier mot de passe: %v", err)
 	}
-	if err := users.SetInitialPassword(ctx, user.ID, "encore"); !errors.Is(err, repository.ErrPasswordAlreadySet) {
+	if _, err := users.ChangePassword(ctx, model.PasswordChange{UserID: user.ID, NewHash: "encore"}); !errors.Is(err, repository.ErrPasswordChanged) {
 		t.Errorf("second appel: %v", err)
 	}
 }

@@ -100,7 +100,20 @@ Un script ou un assistant s'authentifie avec un token d'accès personnel (PAT), 
 - **Scopes** — `songs:read`, `songs:write`, `setlists:read`, `setlists:write`, `interludes:read`, `interludes:write`, `bands:read`. L'écriture implique la lecture du même domaine. `setlists:read` donne aussi accès aux morceaux et interludes contenus dans les setlists (titre, tonalité, liens, script), même sans `songs:read` ni `interludes:read`. Un token valide sans le bon scope reçoit `403` avec le code `INSUFFICIENT_SCOPE`.
 - **Débit** — 5 requêtes par tranche de 12 secondes et par token (`429` au-delà, code `RATE_LIMITED`), sans effet sur les autres tokens ni sur les sessions.
 
-Chaque route protégée déclare dans `backend/main.go` le scope qu'elle exige (`middleware.RequireScope`) ou qu'elle refuse tous les PAT (`middleware.DenyPAT`). La valeur zéro refuse, et `main_test.go` échoue si une route n'est pas répertoriée. La gestion des tokens, le mot de passe et l'administration des groupes sont fermés aux PAT.
+Chaque route protégée déclare dans `backend/main.go` le scope qu'elle exige (`middleware.RequireScope`) ou qu'elle refuse tous les PAT (`middleware.DenyPAT`, qui exige aussi une session postérieure au [dernier changement de mot de passe](#changement-de-mot-de-passe)). La valeur zéro refuse, et `main_test.go` échoue si une route n'est pas répertoriée. La gestion des tokens, le mot de passe et l'administration des groupes sont fermés aux PAT.
+
+### Changement de mot de passe
+
+`PUT /api/user/password` ferme toutes les sessions du compte et révoque ses tokens d'accès, y compris quand un compte créé avec Google définit son premier mot de passe. `ChangePassword` fait tout dans une seule transaction, sous le verrou utilisateur que prennent aussi les créations de session. Règles à préserver :
+
+- **Une nouvelle session contre un refresh token valide du même compte.** Sans lui, aucune session n'est ouverte : un JWT de 30 minutes ne doit pas se changer en session de 180 jours. SvelteKit lit le cookie et le transmet ; le proxy `/api/*` ne relaie pas cette route au navigateur, car sa réponse porte la session.
+- **Une connexion par mot de passe revérifie le hash sous le verrou** (`CreatePasswordSession`) : l'ancien mot de passe, vérifié juste avant le changement, n'ouvre pas de session juste après.
+- **`middleware.DenyPAT` refuse un JWT émis avant le changement** (`401`, code `SESSION_OUTDATED`), en comparant sa date d'émission à `users.password_changed_at` (`NULL` : jamais changé). Cela coûte une lecture en base par requête, sur ces routes seulement : compte, tokens d'accès, liaison Google, invitations, membres et groupes, lectures comprises. Le contrôle fait partie de `DenyPAT`, la valeur zéro de `PATAccess` : une route de ce type ne peut pas l'oublier, et `main_test.go` le vérifie route par route. Sur les autres routes, l'ancien JWT reste valable jusqu'à 30 minutes.
+- **Créer un token d'accès ou lier Google revérifie cette date sous le verrou du compte** (`requireCurrentSession` dans `api/repository`) : une demande passée juste avant le changement ne peut pas aboutir après.
+- **La date d'émission est précise.** Le claim `iat_us` donne cette date à la microseconde, `iat` s'arrêtant à la seconde.
+- **Côté SvelteKit, `SESSION_OUTDATED` recharge la page.** Le proxy retire alors le cookie `jwt_token`, donc la requête suivante renouvelle la session ou mène à la connexion. Les actions qui appellent ces routes sont enveloppées par `requireCurrentSession` (`$lib/server/currentSession.ts`).
+- **Un compte Google lié n'est pas délié** : « Mon Compte » prévient qu'il permet toujours de se connecter.
+- **L'ordre d'émission compte.** À la connexion et au renouvellement, le JWT est émis avant l'enregistrement de la session ; au changement de mot de passe, après.
 
 ### Connexion avec Google
 

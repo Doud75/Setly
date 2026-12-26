@@ -29,13 +29,13 @@ func TestAPITokenService_Create(t *testing.T) {
 	svc, repo := newAPITokenService(t)
 
 	var stored model.APIToken
-	repo.EXPECT().Create(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, tok *model.APIToken) error {
+	repo.EXPECT().Create(gomock.Any(), gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, tok *model.APIToken, _ time.Time) error {
 		tok.ID = 12
 		stored = *tok
 		return nil
 	})
 
-	created, err := svc.Create(context.Background(), 7, CreateAPITokenPayload{
+	created, err := svc.Create(context.Background(), 7, time.Now(), CreateAPITokenPayload{
 		Name:          "  Mon script  ",
 		Scopes:        []string{"songs:read", "setlists:write", "songs:read"},
 		ExpiresInDays: ptr(365),
@@ -78,11 +78,11 @@ func TestAPITokenService_Create(t *testing.T) {
 
 func TestAPITokenService_Create_TokensAreUnique(t *testing.T) {
 	svc, repo := newAPITokenService(t)
-	repo.EXPECT().Create(gomock.Any(), gomock.Any()).Return(nil).Times(2)
+	repo.EXPECT().Create(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil).Times(2)
 
 	payload := CreateAPITokenPayload{Name: "a", Scopes: []string{"songs:read"}}
-	first, err1 := svc.Create(context.Background(), 1, payload)
-	second, err2 := svc.Create(context.Background(), 1, payload)
+	first, err1 := svc.Create(context.Background(), 1, time.Now(), payload)
+	second, err2 := svc.Create(context.Background(), 1, time.Now(), payload)
 	if err1 != nil || err2 != nil {
 		t.Fatalf("unexpected errors: %v, %v", err1, err2)
 	}
@@ -116,9 +116,9 @@ func TestAPITokenService_Create_Validation(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			svc, repo := newAPITokenService(t)
 			if !tt.wantErr {
-				repo.EXPECT().Create(gomock.Any(), gomock.Any()).Return(nil)
+				repo.EXPECT().Create(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil)
 			}
-			_, err := svc.Create(context.Background(), 1, tt.payload)
+			_, err := svc.Create(context.Background(), 1, time.Now(), tt.payload)
 			var ve *ValidationError
 			if got := errors.As(err, &ve); got != tt.wantErr {
 				t.Errorf("erreur de validation = %v (%v), attendu %v", got, err, tt.wantErr)

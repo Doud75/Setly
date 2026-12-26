@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"setlist/api/model"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -12,7 +13,7 @@ import (
 var ErrAPITokenNotFound = errors.New("api token not found")
 
 type APITokenRepository interface {
-	Create(ctx context.Context, token *model.APIToken) error
+	Create(ctx context.Context, token *model.APIToken, sessionIssuedAt time.Time) error
 	ListActiveByUserID(ctx context.Context, userID int) ([]model.APIToken, error)
 	FindByHash(ctx context.Context, tokenHash string) (model.APIToken, error)
 	Revoke(ctx context.Context, userID int, tokenID int) error
@@ -23,14 +24,30 @@ type PgAPITokenRepository struct {
 	DB *pgxpool.Pool
 }
 
-func (r *PgAPITokenRepository) Create(ctx context.Context, token *model.APIToken) error {
+// Create refuse une session émise avant le dernier changement de mot de passe. Voir
+// requireCurrentSession.
+func (r *PgAPITokenRepository) Create(ctx context.Context, token *model.APIToken, sessionIssuedAt time.Time) error {
+	tx, err := r.DB.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+
+	if err := requireCurrentSession(ctx, tx, token.UserID, sessionIssuedAt); err != nil {
+		return err
+	}
+
 	query := `
 		INSERT INTO api_tokens (user_id, name, token_hash, prefix, scopes, expires_at)
 		VALUES ($1, $2, $3, $4, $5, $6)
 		RETURNING id, created_at
 	`
-	return r.DB.QueryRow(ctx, query, token.UserID, token.Name, token.TokenHash, token.Prefix, token.Scopes, token.ExpiresAt).
+	err = tx.QueryRow(ctx, query, token.UserID, token.Name, token.TokenHash, token.Prefix, token.Scopes, token.ExpiresAt).
 		Scan(&token.ID, &token.CreatedAt)
+	if err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 
 // ListActiveByUserID retourne les tokens non révoqués, expirés compris, du plus

@@ -87,6 +87,12 @@ func Unauthorized(msg string) *AppError {
 	return NewUserError(ErrUnauthorized, msg, http.StatusUnauthorized)
 }
 
+// SessionOutdated signale un JWT émis avant le dernier changement de mot de passe. Son
+// code est distinct : le frontend doit renouveler la session ou renvoyer à la connexion.
+func SessionOutdated() *AppError {
+	return NewUserError(ErrSessionOutdated, "Votre mot de passe a changé depuis l'ouverture de cette session. Reconnectez-vous.", http.StatusUnauthorized)
+}
+
 func Forbidden(msg string) *AppError {
 	return NewUserError(ErrForbidden, msg, http.StatusForbidden)
 }
@@ -141,6 +147,7 @@ const (
 	ErrWrongCurrentPassword = "WRONG_CURRENT_PASSWORD"
 	ErrInternal            = "INTERNAL_ERROR"
 	ErrUnauthorized        = "UNAUTHORIZED"
+	ErrSessionOutdated     = "SESSION_OUTDATED"
 	ErrForbidden           = "FORBIDDEN"
 	ErrInsufficientScope   = "INSUFFICIENT_SCOPE"
 	ErrRateLimited         = "RATE_LIMITED"

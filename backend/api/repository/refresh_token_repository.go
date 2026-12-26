@@ -22,6 +22,7 @@ type RefreshTokenRepository interface {
 	DeleteRefreshToken(ctx context.Context, tokenHash string) error
 	DeleteAllUserTokens(ctx context.Context, userID int) error
 	CreateUserSession(ctx context.Context, userID int, tokenHash string, expiresAt time.Time) error
+	CreatePasswordSession(ctx context.Context, userID int, passwordHash string, tokenHash string, expiresAt time.Time) error
 	RotateRefreshToken(ctx context.Context, userID int, oldHash string, newHash string, expiresAt time.Time) error
 	CleanExpiredTokens(ctx context.Context) error
 	GetAllValidTokens(ctx context.Context) ([]model.RefreshToken, error)
@@ -97,6 +98,51 @@ func (r *PgRefreshTokenRepository) CreateUserSession(ctx context.Context, userID
 	}
 
 	return tx.Commit(ctx)
+}
+
+// CreatePasswordSession ouvre une session après une connexion par mot de passe. Elle
+// retourne ErrPasswordChanged si passwordHash, vérifié par l'appelant, n'est plus celui
+// du compte : la session échapperait sinon à la fermeture faite par le changement.
+func (r *PgRefreshTokenRepository) CreatePasswordSession(ctx context.Context, userID int, passwordHash string, tokenHash string, expiresAt time.Time) error {
+	tx, err := r.DB.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+
+	if err := lockUserSessions(ctx, tx, userID); err != nil {
+		return err
+	}
+
+	var unchanged bool
+	query := `SELECT EXISTS(SELECT 1 FROM users WHERE id = $1 AND password_hash = $2)`
+	if err := tx.QueryRow(ctx, query, userID, passwordHash).Scan(&unchanged); err != nil {
+		return err
+	}
+	if !unchanged {
+		return ErrPasswordChanged
+	}
+
+	if err := insertSession(ctx, tx, userID, tokenHash, expiresAt); err != nil {
+		return err
+	}
+
+	return tx.Commit(ctx)
+}
+
+// isUsableRefreshToken indique si le token appartient au compte et serait accepté par un
+// renouvellement. À appeler sous le verrou de lockUserSessions.
+func isUsableRefreshToken(ctx context.Context, tx pgx.Tx, userID int, tokenHash string) (bool, error) {
+	var token model.RefreshToken
+	query := `SELECT expires_at, replaced_at FROM refresh_tokens WHERE token_hash = $1 AND user_id = $2`
+	err := tx.QueryRow(ctx, query, tokenHash, userID).Scan(&token.ExpiresAt, &token.ReplacedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return auth.CheckRefreshToken(token.ExpiresAt, token.ReplacedAt) == nil, nil
 }
 
 // RotateRefreshToken marque l'ancien token comme remplacé et insère son successeur.
