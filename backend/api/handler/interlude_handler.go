@@ -14,11 +14,14 @@ type InterludeHandler struct {
 // mapInterludeError translates the interlude service's sentinel errors into
 // typed API errors; anything else is reported as an internal error.
 func mapInterludeError(err error, operation string) error {
+	var ve *service.ValidationError
 	switch {
 	case errors.Is(err, service.ErrInterludeNotFound):
 		return apierror.NotFound("Interlude")
 	case errors.Is(err, service.ErrInterludeTitleRequired):
 		return apierror.ValidationFailed("Le titre de l'interlude est requis.")
+	case errors.As(err, &ve):
+		return apierror.ValidationFailed(ve.Msg)
 	default:
 		return apierror.InternalError(operation)
 	}

@@ -20,7 +20,7 @@
 
     <div class="rounded-xl bg-white p-6 shadow-lg dark:bg-slate-800">
         <form class="space-y-6" method="POST" use:enhance>
-            <Input label="Nom de la setlist" id="name" name="name" bind:value={data.setlist.name} required />
+            <Input label="Nom de la setlist" id="name" name="name" bind:value={data.setlist.name} maxlength={255} required />
 
             <div>
                 <label for="color" class="block text-sm font-medium leading-6 text-slate-900 dark:text-slate-200">

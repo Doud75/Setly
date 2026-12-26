@@ -15,6 +15,7 @@ type SetlistHandler struct {
 // mapSetlistError translates the setlist service's sentinel errors into typed
 // API errors; anything else is reported as an internal error on the operation.
 func mapSetlistError(err error, operation string) error {
+	var ve *service.ValidationError
 	switch {
 	case errors.Is(err, service.ErrSetlistNotFound):
 		return apierror.NotFound("Setlist")
@@ -26,6 +27,8 @@ func mapSetlistError(err error, operation string) error {
 		return apierror.ValidationFailed("Le nom de la setlist est requis.")
 	case errors.Is(err, service.ErrInvalidColor):
 		return apierror.ValidationFailed("Le format de la couleur est invalide.")
+	case errors.As(err, &ve):
+		return apierror.ValidationFailed(ve.Msg)
 	default:
 		return apierror.InternalError(operation)
 	}

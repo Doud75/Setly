@@ -393,8 +393,8 @@ func (s UserService) LeaveBand(ctx context.Context, userID int, bandID int) erro
 }
 
 func (s UserService) CreateBand(ctx context.Context, name string, ownerUserID int) (model.Band, error) {
-	if name == "" {
-		return model.Band{}, ErrBandNameRequired
+	if err := validateRequired("Le nom du groupe", name, maxBandNameLength, ErrBandNameRequired); err != nil {
+		return model.Band{}, err
 	}
 	band, err := s.UserRepo.CreateBand(ctx, name, ownerUserID)
 	if err != nil {

@@ -37,7 +37,7 @@
             };
 	    }}
 >
-	<Input label="Nouveau nom" id="name" name="name" bind:value={newSetName} required />
+	<Input label="Nouveau nom" id="name" name="name" bind:value={newSetName} maxlength={255} required />
 	<div>
 		<label for="color" class="block text-sm font-medium leading-6 text-slate-900 dark:text-slate-200">
 			Nouvelle couleur

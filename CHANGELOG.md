@@ -57,6 +57,9 @@ Les catégories utilisées sont : `Ajouté`, `Modifié`, `Déprécié`, `Retiré
 - Utiliser Setly sur un appareil ne déconnecte plus les autres : chaque renouvellement de session remplace
   le token utilisé au lieu d'en ajouter un, jusqu'à 10 appareils peuvent rester connectés, et une session
   dure 180 jours après la dernière utilisation ([#129](https://github.com/Doud75/Setly/issues/129)).
+- Un titre, un nom ou une tonalité trop longs affichent un message clair au lieu d'une erreur interne, pour
+  les chansons, setlists, interludes et groupes. Les formulaires limitent aussi la saisie, et un titre fait
+  seulement d'espaces est refusé ([#89](https://github.com/Doud75/Setly/issues/89)).
 
 ### Sécurité
 
