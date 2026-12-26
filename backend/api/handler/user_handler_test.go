@@ -17,11 +17,20 @@ import (
 	"setlist/api/service"
 	"setlist/auth"
 
+	"github.com/alicebob/miniredis/v2"
+	"github.com/redis/go-redis/v9"
 	"go.uber.org/mock/gomock"
 )
 
-func serveUpdatePassword(users repository.UserRepository, body string) *httptest.ResponseRecorder {
-	h := UserHandler{UserService: service.UserService{UserRepo: users, JWTSecret: "testsecret"}}
+func newTestRedis(t *testing.T) *redis.Client {
+	t.Helper()
+	client := redis.NewClient(&redis.Options{Addr: miniredis.RunT(t).Addr()})
+	t.Cleanup(func() { client.Close() })
+	return client
+}
+
+func serveUpdatePassword(users repository.UserRepository, client *redis.Client, body string) *httptest.ResponseRecorder {
+	h := UserHandler{UserService: service.UserService{UserRepo: users, JWTSecret: "testsecret", Redis: client}}
 	req := httptest.NewRequest(http.MethodPut, "/api/user/password", strings.NewReader(body))
 	req = req.WithContext(context.WithValue(req.Context(), middleware.UserIDKey, 7))
 	rec := httptest.NewRecorder()
@@ -60,7 +69,7 @@ func TestUserHandler_UpdatePassword(t *testing.T) {
 				return c.PresentedTokenHash == deviceHash
 			})).Return(opened, nil)
 
-			rec := serveUpdatePassword(users, body)
+			rec := serveUpdatePassword(users, newTestRedis(t), body)
 			if rec.Code != http.StatusOK || rec.Header().Get("Cache-Control") != "no-store" {
 				t.Fatalf("statut %d, Cache-Control %q", rec.Code, rec.Header().Get("Cache-Control"))
 			}
@@ -85,10 +94,17 @@ func TestUserHandler_UpdatePassword(t *testing.T) {
 
 	t.Run("mauvais mot de passe actuel", func(t *testing.T) {
 		users := mocks.NewMockUserRepository(gomock.NewController(t))
-		users.EXPECT().FindUserByID(gomock.Any(), 7).Return(model.User{ID: 7, PasswordHash: hash}, nil)
-		rec := serveUpdatePassword(users, strings.Replace(body, "Password123!", "faux", 1))
-		if rec.Code != http.StatusUnauthorized || errorCode(t, rec) != apierror.ErrWrongCurrentPassword {
-			t.Errorf("obtenu %d %s", rec.Code, rec.Body)
+		users.EXPECT().FindUserByID(gomock.Any(), 7).Return(model.User{ID: 7, PasswordHash: hash}, nil).Times(6)
+		client := newTestRedis(t)
+		wrong := strings.Replace(body, "Password123!", "faux", 1)
+		for range 5 {
+			rec := serveUpdatePassword(users, client, wrong)
+			if rec.Code != http.StatusUnauthorized || errorCode(t, rec) != apierror.ErrWrongCurrentPassword {
+				t.Errorf("obtenu %d %s", rec.Code, rec.Body)
+			}
+		}
+		if rec := serveUpdatePassword(users, client, body); rec.Code != http.StatusTooManyRequests || errorCode(t, rec) != apierror.ErrRateLimited {
+			t.Errorf("après 5 échecs: %d %s", rec.Code, rec.Body)
 		}
 	})
 }

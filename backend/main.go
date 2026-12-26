@@ -89,6 +89,7 @@ func newApp(cfg config.Config, redisClient *redis.Client, repos repositories) *h
 		MemberInvitationRepo: repos.memberInvitations,
 		JWTSecret:            cfg.JWTSecret,
 		Email:                emailService,
+		Redis:                redisClient,
 	}
 	authService := service.AuthService{
 		UserRepo:         repos.users,

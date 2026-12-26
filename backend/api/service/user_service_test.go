@@ -10,11 +10,22 @@ import (
 	"setlist/api/repository"
 	"setlist/api/repository/mocks"
 	"setlist/auth"
+	"setlist/cache"
 
+	"github.com/alicebob/miniredis/v2"
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/jackc/pgx/v5"
+	"github.com/redis/go-redis/v9"
 	"go.uber.org/mock/gomock"
 )
+
+func newTestRedis(t *testing.T) (*miniredis.Miniredis, *redis.Client) {
+	t.Helper()
+	mr := miniredis.RunT(t)
+	client := redis.NewClient(&redis.Options{Addr: mr.Addr(), MaxRetries: -1})
+	t.Cleanup(func() { client.Close() })
+	return mr, client
+}
 
 func expiresIn180Days() gomock.Matcher {
 	return gomock.Cond(func(expiresAt time.Time) bool {
@@ -387,7 +398,8 @@ func TestUserService_UpdatePassword_Errors(t *testing.T) {
 		defer ctrl.Finish()
 
 		mockUserRepo := mocks.NewMockUserRepository(ctrl)
-		svc := UserService{UserRepo: mockUserRepo}
+		_, client := newTestRedis(t)
+		svc := UserService{UserRepo: mockUserRepo, Redis: client}
 
 		hashedPw, _ := hashPasswordForTest("Password123!")
 		mockUserRepo.EXPECT().FindUserByID(ctx, userID).
@@ -423,7 +435,8 @@ func TestUserService_UpdatePassword(t *testing.T) {
 	setup := func(t *testing.T, passwordHash string) (UserService, *mocks.MockUserRepository) {
 		repo := mocks.NewMockUserRepository(gomock.NewController(t))
 		repo.EXPECT().FindUserByID(ctx, userID).Return(model.User{ID: userID, PasswordHash: passwordHash}, nil)
-		return UserService{UserRepo: repo, JWTSecret: "testsecret"}, repo
+		_, client := newTestRedis(t)
+		return UserService{UserRepo: repo, JWTSecret: "testsecret", Redis: client}, repo
 	}
 
 	for name, passwordHash := range map[string]string{"changement": currentHash, "premier mot de passe": ""} {
@@ -519,6 +532,95 @@ func TestUserService_UpdatePassword(t *testing.T) {
 		if _, err := svc.UpdatePassword(ctx, userID, payload); !errors.Is(err, ErrWrongCurrentPassword) {
 			t.Errorf("erreur = %v", err)
 		}
+	})
+}
+
+func TestUserService_UpdatePassword_LimitsAttempts(t *testing.T) {
+	ctx := context.Background()
+	hash, err := hashPasswordForTest("Password123!")
+	if err != nil {
+		t.Fatal(err)
+	}
+	setup := func(t *testing.T, passwordHash string) (UserService, *mocks.MockUserRepository, *miniredis.Miniredis) {
+		repo := mocks.NewMockUserRepository(gomock.NewController(t))
+		repo.EXPECT().FindUserByID(ctx, 1).Return(model.User{ID: 1, PasswordHash: passwordHash}, nil).AnyTimes()
+		mr, client := newTestRedis(t)
+		return UserService{UserRepo: repo, JWTSecret: "testsecret", Redis: client}, repo, mr
+	}
+	right := UpdatePasswordPayload{CurrentPassword: "Password123!", NewPassword: "NewPassword123!"}
+	wrong := UpdatePasswordPayload{CurrentPassword: "faux", NewPassword: "NewPassword123!"}
+	// Un nouveau mot de passe refusé d'office ne doit pas servir à deviner l'actuel sans limite.
+	probe := UpdatePasswordPayload{CurrentPassword: "faux", NewPassword: "court"}
+	expect := func(t *testing.T, svc UserService, payload UpdatePasswordPayload, want error) {
+		t.Helper()
+		if _, err := svc.UpdatePassword(ctx, 1, payload); !errors.Is(err, want) {
+			t.Fatalf("erreur = %v, attendu %v", err, want)
+		}
+	}
+
+	t.Run("5 échecs bloquent même le bon mot de passe, pendant 15 minutes", func(t *testing.T) {
+		svc, repo, mr := setup(t, hash)
+		for i := range 5 {
+			payload := wrong
+			if i%2 == 1 {
+				payload = probe
+			}
+			expect(t, svc, payload, ErrWrongCurrentPassword)
+		}
+		expect(t, svc, wrong, ErrTooManyAttempts)
+		expect(t, svc, right, ErrTooManyAttempts)
+
+		mr.FastForward(15*time.Minute + time.Second)
+		repo.EXPECT().ChangePassword(ctx, gomock.Any()).Return(false, nil)
+		expect(t, svc, right, nil)
+	})
+
+	t.Run("même compteur que Google, dans les deux sens", func(t *testing.T) {
+		svc, _, _ := setup(t, hash)
+		identities := IdentityService{Users: svc, Redis: svc.Redis}
+		for range 3 {
+			if err := identities.UnlinkGoogle(ctx, 1, PasswordConfirmationPayload{"faux"}); !errors.Is(err, ErrWrongCurrentPassword) {
+				t.Fatalf("déliaison: %v", err)
+			}
+		}
+		for range 2 {
+			expect(t, svc, wrong, ErrWrongCurrentPassword)
+		}
+		expect(t, svc, right, ErrTooManyAttempts)
+		if err := identities.UnlinkGoogle(ctx, 1, PasswordConfirmationPayload{"Password123!"}); !errors.Is(err, ErrTooManyAttempts) {
+			t.Errorf("déliaison: %v", err)
+		}
+	})
+
+	t.Run("le bon mot de passe remet le compteur à zéro, même si le nouveau est invalide", func(t *testing.T) {
+		svc, _, _ := setup(t, hash)
+		invalid := right
+		invalid.NewPassword = "court"
+		for range 10 { // aucun ne compte comme un échec
+			var ve *ValidationError
+			if _, err := svc.UpdatePassword(ctx, 1, invalid); !errors.As(err, &ve) {
+				t.Fatalf("erreur = %v", err)
+			}
+		}
+		for range 5 {
+			expect(t, svc, wrong, ErrWrongCurrentPassword)
+		}
+		expect(t, svc, wrong, ErrTooManyAttempts)
+	})
+
+	t.Run("premier mot de passe : ni limite, ni Redis", func(t *testing.T) {
+		svc, repo, mr := setup(t, "")
+		mr.Close()
+		repo.EXPECT().ChangePassword(ctx, gomock.Any()).Return(false, nil).Times(7)
+		for range 7 {
+			expect(t, svc, UpdatePasswordPayload{NewPassword: "NewPassword123!"}, nil)
+		}
+	})
+
+	t.Run("sans Redis : refusé", func(t *testing.T) {
+		svc, _, mr := setup(t, hash)
+		mr.Close()
+		expect(t, svc, right, cache.ErrUnavailable)
 	})
 }
 

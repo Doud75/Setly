@@ -463,6 +463,24 @@ func TestApp_InvitingExistingAccountCreatesInvitation(t *testing.T) {
 	}
 }
 
+// Le compteur d'essais a besoin de Redis : sans ce câblage, tout changement échouerait.
+func TestApp_PasswordChangeCountsAttempts(t *testing.T) {
+	f := newAppFixture(t, "1")
+	hash, err := auth.HashPassword("Password123!")
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, err := auth.GenerateJWT("secret", 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.users.EXPECT().GetPasswordChangedAt(gomock.Any(), 7).Return(nil, nil)
+	f.users.EXPECT().FindUserByID(gomock.Any(), 7).Return(model.User{ID: 7, PasswordHash: hash}, nil)
+	if rec := f.send("PUT", "/api/user/password", `{"current_password":"faux","new_password":"NewPassword123!"}`, token); rec.Code != http.StatusUnauthorized {
+		t.Errorf("statut %d: %s", rec.Code, rec.Body)
+	}
+}
+
 func TestApp_FeaturesFollowRealConfiguration(t *testing.T) {
 	log.SetOutput(io.Discard)
 	defer log.SetOutput(os.Stderr)
