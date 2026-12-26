@@ -39,6 +39,7 @@ func main() {
 		invitations:   invitationRepo,
 		apiTokens:     &repository.PgAPITokenRepository{DB: dbPool},
 		identities:    &repository.PgUserIdentityRepository{DB: dbPool},
+		passkeys:      &repository.PgUserPasskeyRepository{DB: dbPool},
 	})
 
 	go func() {
@@ -69,6 +70,7 @@ type repositories struct {
 	invitations   repository.InvitationRepository
 	apiTokens     repository.APITokenRepository
 	identities    repository.UserIdentityRepository
+	passkeys      repository.UserPasskeyRepository
 }
 
 // newApp câble les services et les handlers, puis enregistre les routes.
@@ -114,10 +116,18 @@ func newApp(cfg config.Config, redisClient *redis.Client, repos repositories) *h
 	apiTokenService := service.APITokenService{APITokenRepo: repos.apiTokens}
 	apiTokenHandler := handler.APITokenHandler{APITokenService: apiTokenService}
 
+	passkeyService := newPasskeyService(cfg, service.PasskeyService{
+		Users:         userService,
+		Passkeys:      repos.passkeys,
+		Redis:         redisClient,
+		GoogleEnabled: cfg.GoogleEnabled(),
+	})
+
 	identityService := service.IdentityService{
-		Users:      userService,
-		Identities: repos.identities,
-		Redis:      redisClient,
+		Users:           userService,
+		Identities:      repos.identities,
+		Redis:           redisClient,
+		PasskeysEnabled: passkeyService != nil,
 	}
 	if cfg.GoogleEnabled() {
 		identityService.Google = oauth.NewGoogleProvider(cfg.GoogleClientID, cfg.GoogleClientSecret, cfg.GoogleRedirectURL)
@@ -147,6 +157,8 @@ func newApp(cfg config.Config, redisClient *redis.Client, repos repositories) *h
 		googleEnabled:     cfg.GoogleEnabled(),
 		emailHandler:      handler.EmailHandler{EmailService: emailService, ClientIP: rateLimiter.ClientIP},
 		emailEnabled:      emailService != nil,
+		passkeyHandler:    handler.PasskeyHandler{PasskeyService: passkeyService},
+		passkeyEnabled:    passkeyService != nil,
 	})
 }
 
@@ -200,6 +212,26 @@ func newEmailService(cfg config.Config, base service.EmailService) *service.Emai
 	return &base
 }
 
+// newPasskeyService complète base, ou retourne nil si les passkeys ne sont pas configurées ou
+// le sont mal : le reste de l'application fonctionne sans elles.
+func newPasskeyService(cfg config.Config, base service.PasskeyService) *service.PasskeyService {
+	if cfg.WebAuthnRPID == "" && cfg.WebAuthnRPOrigins == "" && cfg.WebAuthnRPName == "" {
+		log.Println("[passkey] WEBAUTHN_RP_ID, WEBAUTHN_RP_ORIGINS et WEBAUTHN_RP_NAME absents : passkeys désactivées.")
+		return nil
+	}
+	if !cfg.PasskeyEnabled() {
+		log.Println("[ERROR][passkey] configuration incomplète, WEBAUTHN_RP_ID, WEBAUTHN_RP_ORIGINS et WEBAUTHN_RP_NAME sont tous nécessaires : passkeys désactivées.")
+		return nil
+	}
+	relyingParty, err := service.NewRelyingParty(cfg.WebAuthnRPID, cfg.WebAuthnRPOrigins, cfg.WebAuthnRPName)
+	if err != nil {
+		log.Printf("[ERROR][passkey] %v : passkeys désactivées.", err)
+		return nil
+	}
+	base.RelyingParty = relyingParty
+	return &base
+}
+
 type routerDeps struct {
 	auth         middleware.Middleware
 	authUserOnly middleware.Middleware
@@ -219,6 +251,8 @@ type routerDeps struct {
 	googleEnabled     bool
 	emailHandler      handler.EmailHandler
 	emailEnabled      bool
+	passkeyHandler    handler.PasskeyHandler
+	passkeyEnabled    bool
 }
 
 // newRouter enregistre toutes les routes. Chaque route protégée déclare le scope
@@ -268,6 +302,16 @@ func newRouter(d routerDeps) *http.ServeMux {
 		mux.Handle("POST /api/auth/email/confirm", d.rateLimiter.LimitMiddleware(handler.Wrap(d.emailHandler.Confirm)))
 	}
 
+	if d.passkeyEnabled {
+		mux.Handle("POST /api/auth/passkey/begin", d.rateLimiter.LimitMiddleware(handler.Wrap(d.passkeyHandler.BeginLogin)))
+		mux.Handle("POST /api/auth/passkey/finish", d.rateLimiter.LimitMiddleware(handler.Wrap(d.passkeyHandler.FinishLogin)))
+		mux.Handle("GET /api/user/passkeys", d.authUserOnly(middleware.DenyPAT, handler.Wrap(d.passkeyHandler.List)))
+		mux.Handle("POST /api/user/passkeys/register/begin", d.authUserOnly(middleware.DenyPAT, handler.Wrap(d.passkeyHandler.BeginRegistration)))
+		mux.Handle("POST /api/user/passkeys/register/finish", d.authUserOnly(middleware.DenyPAT, handler.Wrap(d.passkeyHandler.FinishRegistration)))
+		mux.Handle("PATCH /api/user/passkeys/{id}", d.authUserOnly(middleware.DenyPAT, handler.Wrap(d.passkeyHandler.Rename)))
+		mux.Handle("DELETE /api/user/passkeys/{id}", d.authUserOnly(middleware.DenyPAT, handler.Wrap(d.passkeyHandler.Delete)))
+	}
+
 	mux.Handle("POST /api/bands", d.authUserOnly(middleware.DenyPAT, handler.Wrap(d.bandHandler.CreateBand)))
 	mux.Handle("GET /api/bands/{bandId}/members", d.auth(bandsRead, handler.Wrap(d.bandHandler.GetMembers)))
 	mux.Handle("POST /api/bands/{bandId}/members", d.auth(middleware.DenyPAT, d.admin(handler.Wrap(d.bandHandler.InviteMember))))
@@ -303,7 +347,7 @@ func newRouter(d routerDeps) *http.ServeMux {
 
 	// Ce que le backend a réellement activé : une configuration remplie peut être invalide.
 	mux.HandleFunc("GET /api/features", func(w http.ResponseWriter, _ *http.Request) {
-		handler.RespondOK(w, map[string]bool{"email": d.emailEnabled})
+		handler.RespondOK(w, map[string]bool{"email": d.emailEnabled, "passkey": d.passkeyEnabled})
 	})
 
 	mux.HandleFunc("/api/health", func(w http.ResponseWriter, r *http.Request) {

@@ -25,7 +25,7 @@ type UserIdentityRepository interface {
 	ListByUserID(ctx context.Context, userID int) ([]model.UserIdentity, error)
 	CreateUserWithIdentity(ctx context.Context, username string, identity model.ExternalIdentity) (model.User, error)
 	Link(ctx context.Context, userID int, identity model.ExternalIdentity, sessionIssuedAt time.Time) error
-	Unlink(ctx context.Context, userID int, provider string) error
+	Unlink(ctx context.Context, userID int, provider string, passkeysUsable bool) error
 }
 
 type PgUserIdentityRepository struct {
@@ -121,17 +121,17 @@ func insertIdentity(ctx context.Context, tx pgx.Tx, userID int, identity model.E
 	return err
 }
 
-// Unlink verrouille le compte : des déliaisons simultanées ne peuvent pas retirer
-// chacune « l'avant-dernier » moyen de connexion.
-func (r *PgUserIdentityRepository) Unlink(ctx context.Context, userID int, provider string) error {
+// Unlink verrouille le compte et vérifie qu'il lui reste un moyen de connexion. Voir
+// lockAccount. passkeysUsable indique si les passkeys permettent de se connecter : elles ne
+// comptent pas quand elles sont désactivées.
+func (r *PgUserIdentityRepository) Unlink(ctx context.Context, userID int, provider string, passkeysUsable bool) error {
 	tx, err := r.DB.Begin(ctx)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback(ctx)
 
-	var hasPassword bool
-	err = tx.QueryRow(ctx, `SELECT password_hash IS NOT NULL FROM users WHERE id = $1 FOR UPDATE`, userID).Scan(&hasPassword)
+	hasPassword, err := lockAccount(ctx, tx, userID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrIdentityNotFound
 	}
@@ -146,16 +146,10 @@ func (r *PgUserIdentityRepository) Unlink(ctx context.Context, userID int, provi
 	if cmdTag.RowsAffected() == 0 {
 		return ErrIdentityNotFound
 	}
-
 	if !hasPassword {
-		var hasOther bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM user_identities WHERE user_id = $1)`, userID).Scan(&hasOther); err != nil {
+		if err := requireOtherLoginMethod(ctx, tx, userID, true, passkeysUsable); err != nil {
 			return err
 		}
-		if !hasOther {
-			return ErrLastLoginMethod
-		}
 	}
-
 	return tx.Commit(ctx)
 }

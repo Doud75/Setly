@@ -75,7 +75,7 @@ L'API sera accessible à l'adresse `http://localhost:8089`.
 
 ## Endpoints de l'API
 
-L'API expose 52 routes, toutes préfixées par `/api/`. La référence à jour, avec les payloads
+L'API expose 59 routes, toutes préfixées par `/api/`. La référence à jour, avec les payloads
 et les en-têtes attendus, est la **collection Postman** du dépôt :
 
 - [`backend/postman/setly.postman_collection.json`](postman/setly.postman_collection.json) — à importer dans Postman
@@ -88,6 +88,8 @@ En deux mots :
 | Auth | `POST /api/auth/{signup,login,refresh,logout}` | publique |
 | Google (si configuré) | `POST /api/auth/google/{start,callback,complete-signup}` | publique |
 | Moyens de connexion | `GET /api/user/identities`, et si Google est configuré `POST .../google/start`, `POST` et `DELETE .../google` | JWT seul |
+| Connexion par passkey (si configurée) | `POST /api/auth/passkey/{begin,finish}` | publique |
+| Passkeys du compte (si configurées) | `GET /api/user/passkeys`, `POST /api/user/passkeys/register/{begin,finish}`, `PATCH` et `DELETE /api/user/passkeys/{id}` | JWT seul |
 | Email (si configuré) | `GET`, `PUT` et `DELETE /api/user/email`, `POST /api/user/email/resend` | JWT seul |
 | Confirmation de l'email (si configuré) | `POST /api/auth/email/confirm` | publique |
 | Utilisateur | `GET /api/user/{info,bands}`, `PUT /api/user/{password,default-band}` | JWT, ou PAT `bands:read` pour les `GET` |

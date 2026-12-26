@@ -59,6 +59,15 @@
                     : ' dès que votre mot de passe est défini.'}
             </p>
         {/if}
+        {#if data.passkeys?.length}
+            <p class="mt-3 rounded-md bg-amber-50 p-3 text-sm break-words text-amber-800 dark:bg-amber-900/20 dark:text-amber-300">
+                {data.passkeys.length === 1
+                    ? 'La passkey de ce compte permettra'
+                    : `Les ${data.passkeys.length} passkeys de ce compte permettront`} toujours de s'y connecter après
+                le changement. Si une passkey n'est pas à vous,
+                <a href="#passkeys" class="font-semibold underline">supprimez-la</a>.
+            </p>
+        {/if}
         {#if recoveryEmail}
             <p class="mt-3 rounded-md bg-amber-50 p-3 text-sm break-words text-amber-800 dark:bg-amber-900/20 dark:text-amber-300">
                 {#if data.emailStatus?.email}
@@ -127,8 +136,17 @@
         </form>
     </div>
 
-    {#if data.googleEnabled}
-        <LoginMethodsSection methods={data.loginMethods} message={googleStatus} error={form?.unlinkError} />
+    {#if data.googleEnabled || data.passkeyEnabled}
+        <LoginMethodsSection
+                methods={data.loginMethods}
+                googleEnabled={data.googleEnabled}
+                passkeyEnabled={data.passkeyEnabled}
+                passkeys={data.passkeys}
+                message={googleStatus}
+                error={form?.unlinkError}
+                passkeyMessage={form?.passkeyMessage}
+                passkeyError={form?.passkeyError}
+        />
     {/if}
 
     {#if data.emailEnabled}

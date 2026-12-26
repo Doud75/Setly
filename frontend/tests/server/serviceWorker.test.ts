@@ -80,7 +80,8 @@ it.each([
 	['/settings/account', 'navigate'],
 	['/settings/account?google=linked#email', 'navigate'],
 	['/settings/account/__data.json?x-sveltekit-invalidated=001', 'cors'],
-	['/api/user/email', 'cors']
+	['/api/user/email', 'cors'],
+	['/api/user/passkeys', 'cors']
 ])('ne garde jamais %s', async (path, mode) => {
 	expect(await (await visit(path, mode))?.text()).toBe('ok');
 	expect(cached()).toEqual([]);

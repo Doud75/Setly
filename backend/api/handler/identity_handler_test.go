@@ -228,7 +228,7 @@ func TestIdentityHandler_ReadsCurrentPassword(t *testing.T) {
 	users := mocks.NewMockUserRepository(ctrl)
 	users.EXPECT().FindUserByID(gomock.Any(), 1).Return(model.User{ID: 1, PasswordHash: hash}, nil).AnyTimes()
 	identities := mocks.NewMockUserIdentityRepository(ctrl)
-	identities.EXPECT().Unlink(gomock.Any(), 1, "google").Return(nil) // une seule fois
+	identities.EXPECT().Unlink(gomock.Any(), 1, "google", false).Return(nil) // une seule fois
 	h := IdentityHandler{IdentityService: service.IdentityService{
 		Users: service.UserService{UserRepo: users}, Identities: identities, Google: stubGoogle{}, Redis: client,
 	}}

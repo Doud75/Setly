@@ -104,3 +104,10 @@ export type EmailStatus = {
     email: string | null;
     pending_email: string | null;
 };
+
+export type Passkey = {
+    id: number;
+    name: string;
+    created_at: string;
+    last_used_at: string | null;
+};

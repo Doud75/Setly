@@ -4,10 +4,13 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -27,6 +30,7 @@ import (
 	"setlist/auth"
 	"setlist/auth/oauth"
 	"setlist/config"
+	"setlist/internal/passkeytest"
 	"setlist/mailer"
 
 	"github.com/alicebob/miniredis/v2"
@@ -67,6 +71,12 @@ var protectedRoutes = map[string]routePolicy{
 	"PUT /api/user/email":         {userOnly, false, "", true},
 	"DELETE /api/user/email":      {userOnly, false, "", true},
 	"POST /api/user/email/resend": {userOnly, false, "", true},
+
+	"GET /api/user/passkeys":                  {userOnly, false, "", true},
+	"POST /api/user/passkeys/register/begin":  {userOnly, false, "", true},
+	"POST /api/user/passkeys/register/finish": {userOnly, false, "", true},
+	"PATCH /api/user/passkeys/{id}":           {userOnly, false, "", true},
+	"DELETE /api/user/passkeys/{id}":          {userOnly, false, "", true},
 
 	"POST /api/bands":                               {userOnly, false, "", true},
 	"GET /api/bands/{bandId}/members":               {band, false, model.ScopeBandsRead, false},
@@ -112,6 +122,8 @@ var publicRoutes = map[string]bool{
 	"POST /api/auth/google/callback":        true,
 	"POST /api/auth/google/complete-signup": true,
 	"POST /api/auth/email/confirm":          true,
+	"POST /api/auth/passkey/begin":          true,
+	"POST /api/auth/passkey/finish":         true,
 }
 
 // adminOnly marque un handler enveloppé par le middleware admin.
@@ -138,8 +150,9 @@ func TestRouter_RoutePolicy(t *testing.T) {
 		admin:        func(next http.Handler) http.Handler { return adminOnly{next} },
 		rateLimiter:  middleware.NewRateLimiter(false, nil, nil),
 
-		googleEnabled: true,
-		emailEnabled:  true,
+		googleEnabled:  true,
+		emailEnabled:   true,
+		passkeyEnabled: true,
 	})
 
 	for route, policy := range protectedRoutes {
@@ -186,12 +199,13 @@ func TestRouter_CurrentSessionPolicy(t *testing.T) {
 		return func(access middleware.PATAccess, _ http.Handler) http.Handler { return authenticate(access, reached) }
 	}
 	mux := newRouter(routerDeps{
-		auth:          stopAt(middleware.JWTAuth(secret, users, middleware.PATAuth{})),
-		authUserOnly:  stopAt(middleware.JWTAuthUserOnly(secret, users, middleware.PATAuth{})),
-		admin:         func(next http.Handler) http.Handler { return next },
-		rateLimiter:   middleware.NewRateLimiter(false, nil, nil),
-		googleEnabled: true,
-		emailEnabled:  true,
+		auth:           stopAt(middleware.JWTAuth(secret, users, middleware.PATAuth{})),
+		authUserOnly:   stopAt(middleware.JWTAuthUserOnly(secret, users, middleware.PATAuth{})),
+		admin:          func(next http.Handler) http.Handler { return next },
+		rateLimiter:    middleware.NewRateLimiter(false, nil, nil),
+		googleEnabled:  true,
+		emailEnabled:   true,
+		passkeyEnabled: true,
 	})
 
 	for route, policy := range protectedRoutes {
@@ -258,6 +272,13 @@ func TestRouter_OptionalFeaturesDisabled(t *testing.T) {
 		"DELETE /api/user/email",
 		"POST /api/user/email/resend",
 		"POST /api/auth/email/confirm",
+		"POST /api/auth/passkey/begin",
+		"POST /api/auth/passkey/finish",
+		"GET /api/user/passkeys",
+		"POST /api/user/passkeys/register/begin",
+		"POST /api/user/passkeys/register/finish",
+		"PATCH /api/user/passkeys/1",
+		"DELETE /api/user/passkeys/1",
 	} {
 		method, path, _ := strings.Cut(route, " ")
 		rec := httptest.NewRecorder()
@@ -284,6 +305,8 @@ func TestRouter_OptionalPublicRoutesAreRateLimited(t *testing.T) {
 		"/api/auth/google/callback",
 		"/api/auth/google/complete-signup",
 		"/api/auth/email/confirm",
+		"/api/auth/passkey/begin",
+		"/api/auth/passkey/finish",
 	} {
 		t.Run(path, func(t *testing.T) {
 			client := redis.NewClient(&redis.Options{Addr: miniredis.RunT(t).Addr()})
@@ -291,6 +314,10 @@ func TestRouter_OptionalPublicRoutesAreRateLimited(t *testing.T) {
 			pass := func(_ middleware.PATAccess, next http.Handler) http.Handler { return next }
 			emails := mocks.NewMockUserEmailRepository(gomock.NewController(t))
 			emails.EXPECT().Confirm(gomock.Any(), gomock.Any()).Return(model.EmailChange{}, repository.ErrInvalidEmailToken).AnyTimes()
+			relyingParty, err := service.NewRelyingParty("setly.test", "https://setly.test", "Setly")
+			if err != nil {
+				t.Fatal(err)
+			}
 			mux := newRouter(routerDeps{
 				auth:            pass,
 				authUserOnly:    pass,
@@ -300,6 +327,8 @@ func TestRouter_OptionalPublicRoutesAreRateLimited(t *testing.T) {
 				googleEnabled:   true,
 				emailHandler:    handler.EmailHandler{EmailService: &service.EmailService{Emails: emails}},
 				emailEnabled:    true,
+				passkeyHandler:  handler.PasskeyHandler{PasskeyService: &service.PasskeyService{RelyingParty: relyingParty, Redis: client}},
+				passkeyEnabled:  true,
 			})
 			for i := 1; i <= 6; i++ {
 				rec := httptest.NewRecorder()
@@ -343,6 +372,38 @@ func TestNewEmailService(t *testing.T) {
 	}
 }
 
+func TestNewPasskeyService(t *testing.T) {
+	complete := config.Config{WebAuthnRPID: "setly.test", WebAuthnRPOrigins: "https://setly.test", WebAuthnRPName: "Setly"}
+	if s := newPasskeyService(complete, service.PasskeyService{GoogleEnabled: true}); s == nil || s.RelyingParty == nil || !s.GoogleEnabled {
+		t.Errorf("configuration complète: %+v", s)
+	}
+
+	var logs bytes.Buffer
+	log.SetOutput(&logs)
+	defer log.SetOutput(os.Stderr)
+	for name, c := range map[string]struct {
+		breakIt func(*config.Config)
+		isError bool
+	}{
+		"absente":           {func(c *config.Config) { *c = config.Config{} }, false},
+		"sans domaine":      {func(c *config.Config) { c.WebAuthnRPID = "" }, true},
+		"sans origine":      {func(c *config.Config) { c.WebAuthnRPOrigins = "" }, true},
+		"sans nom":          {func(c *config.Config) { c.WebAuthnRPName = "" }, true},
+		"domaine invalide":  {func(c *config.Config) { c.WebAuthnRPID = "https://setly.test" }, true},
+		"origine étrangère": {func(c *config.Config) { c.WebAuthnRPOrigins = "https://autre.test" }, true},
+	} {
+		cfg := complete
+		c.breakIt(&cfg)
+		logs.Reset()
+		if s := newPasskeyService(cfg, service.PasskeyService{}); s != nil {
+			t.Errorf("%s: activées", name)
+		}
+		if !strings.Contains(logs.String(), "passkeys désactivées") || strings.Contains(logs.String(), "[ERROR]") != c.isError {
+			t.Errorf("%s: journal = %q", name, logs.String())
+		}
+	}
+}
+
 func TestSMTPConfig(t *testing.T) {
 	got := smtpConfig(config.Config{SMTPHost: "h", SMTPPort: "p", SMTPUsername: "identifiant", SMTPPassword: "secret", SMTPFrom: "f"})
 	if want := (mailer.SMTPConfig{Host: "h", Port: "p", Username: "identifiant", Password: "secret", From: "f"}); got != want {
@@ -356,10 +417,11 @@ type appFixture struct {
 	users    *mocks.MockUserRepository
 	sessions *mocks.MockRefreshTokenRepository
 	emails   *mocks.MockUserEmailRepository
+	passkeys *mocks.MockUserPasskeyRepository
 }
 
 // newAppFixture câble la vraie application. Le port 1 n'écoute pas : aucun email ne part.
-func newAppFixture(t *testing.T, smtpPort string) appFixture {
+func newAppFixture(t *testing.T, smtpPort string, configure ...func(*config.Config)) appFixture {
 	t.Helper()
 	mr := miniredis.RunT(t)
 	client := redis.NewClient(&redis.Options{Addr: mr.Addr()})
@@ -368,12 +430,18 @@ func newAppFixture(t *testing.T, smtpPort string) appFixture {
 	f := appFixture{
 		redis: mr, users: mocks.NewMockUserRepository(ctrl),
 		sessions: mocks.NewMockRefreshTokenRepository(ctrl), emails: mocks.NewMockUserEmailRepository(ctrl),
+		passkeys: mocks.NewMockUserPasskeyRepository(ctrl),
 	}
-	f.ServeMux = newApp(config.Config{
+	cfg := config.Config{
 		JWTSecret: "secret", TrustedProxies: "10.0.0.0/8",
 		SMTPHost: "127.0.0.1", SMTPPort: smtpPort, SMTPUsername: "u", SMTPPassword: "p", SMTPFrom: "setly@exemple.test",
-		PublicURL: "https://setly.test",
-	}, client, repositories{users: f.users, refreshTokens: f.sessions, emails: f.emails})
+		PublicURL:    "https://setly.test",
+		WebAuthnRPID: "setly.test", WebAuthnRPOrigins: "https://setly.test", WebAuthnRPName: "Setly",
+	}
+	for _, c := range configure {
+		c(&cfg)
+	}
+	f.ServeMux = newApp(cfg, client, repositories{users: f.users, refreshTokens: f.sessions, emails: f.emails, passkeys: f.passkeys})
 	return f
 }
 
@@ -453,7 +521,7 @@ func TestApp_PasswordChangeCountsAttempts(t *testing.T) {
 func TestApp_FeaturesFollowRealConfiguration(t *testing.T) {
 	log.SetOutput(io.Discard)
 	defer log.SetOutput(os.Stderr)
-	for port, want := range map[string]string{"587": `{"email":true}`, "invalide": `{"email":false}`} {
+	for port, want := range map[string]string{"587": `{"email":true,"passkey":true}`, "invalide": `{"email":false,"passkey":true}`} {
 		f := newAppFixture(t, port)
 		if rec := f.send("GET", "/api/features", "", ""); rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != want {
 			t.Errorf("port %s: %d %s, attendu %s", port, rec.Code, rec.Body, want)
@@ -461,6 +529,134 @@ func TestApp_FeaturesFollowRealConfiguration(t *testing.T) {
 		if rec := f.send("POST", "/api/auth/email/confirm", "x", ""); (rec.Code == http.StatusNotFound) != (port == "invalide") {
 			t.Errorf("port %s: confirmation, statut %d", port, rec.Code)
 		}
+	}
+}
+
+func TestApp_InvalidPasskeyConfigurationDisablesThem(t *testing.T) {
+	log.SetOutput(io.Discard)
+	defer log.SetOutput(os.Stderr)
+	f := newAppFixture(t, "587", func(c *config.Config) { c.WebAuthnRPOrigins = "https://autre.test" })
+	if rec := f.send("GET", "/api/features", "", ""); strings.TrimSpace(rec.Body.String()) != `{"email":true,"passkey":false}` {
+		t.Errorf("fonctions = %s", rec.Body)
+	}
+	if rec := f.send("POST", "/api/auth/passkey/begin", "", ""); rec.Code != http.StatusNotFound {
+		t.Errorf("statut %d", rec.Code)
+	}
+	// La connexion par mot de passe ne dépend pas des passkeys.
+	f.users.EXPECT().FindUserByUsername(gomock.Any(), "zoe").Return(model.User{}, sql.ErrNoRows)
+	if rec := f.send("POST", "/api/auth/login", `{"username":"zoe","password":"x"}`, ""); rec.Code != http.StatusUnauthorized {
+		t.Errorf("connexion par mot de passe: statut %d", rec.Code)
+	}
+}
+
+// Parcours complet à travers la vraie application : ajout, puis connexion sans nom
+// d'utilisateur, avec la même réponse que la connexion par mot de passe.
+func TestApp_PasskeyRegistrationAndLogin(t *testing.T) {
+	f := newAppFixture(t, "1", func(c *config.Config) { c.RateLimitEnabled = true })
+	const failures = "ratelimit:fail:203.0.113.9"
+	hash, err := auth.HashPassword("Password123!")
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, err := auth.GenerateJWT("secret", 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	account := model.User{ID: 7, Username: "zoe", PasswordHash: hash}
+	bands := []model.BandWithRole{{ID: 3, Name: "A", IsDefault: true}}
+	f.users.EXPECT().GetPasswordChangedAt(gomock.Any(), 7).Return(nil, nil).AnyTimes()
+	f.users.EXPECT().FindUserByID(gomock.Any(), 7).Return(account, nil).AnyTimes()
+	f.users.EXPECT().FindUserByUsername(gomock.Any(), "zoe").Return(account, nil)
+	f.users.EXPECT().FindBandsWithRoleByUserID(gomock.Any(), 7).Return(bands, nil).Times(2)
+	f.sessions.EXPECT().CreatePasswordSession(gomock.Any(), 7, hash, gomock.Any(), gomock.Any()).Return(nil)
+	f.sessions.EXPECT().CreateUserSession(gomock.Any(), 7, gomock.Any(), gomock.Any()).Return(nil)
+
+	var handle []byte
+	var saved model.Passkey
+	f.passkeys.EXPECT().EnsureUserHandle(gomock.Any(), 7, gomock.Any()).DoAndReturn(func(_ context.Context, _ int, candidate []byte) ([]byte, error) {
+		handle = candidate
+		return candidate, nil
+	})
+	f.passkeys.EXPECT().ListByUserID(gomock.Any(), 7).Return(nil, nil)
+	f.passkeys.EXPECT().Create(gomock.Any(), 7, gomock.Any(), 10, gomock.Any()).DoAndReturn(
+		func(_ context.Context, _ int, passkey model.Passkey, _ int, issuedAt time.Time) (model.Passkey, error) {
+			if issuedAt.IsZero() {
+				t.Error("date de la session perdue")
+			}
+			passkey.ID, passkey.CreatedAt = 9, time.Now()
+			saved = passkey
+			return passkey, nil
+		})
+	f.passkeys.EXPECT().FindOwner(gomock.Any(), gomock.Any()).DoAndReturn(func(context.Context, []byte) (model.PasskeyOwner, error) {
+		return model.PasskeyOwner{UserID: 7, UserHandle: handle, Passkey: saved}, nil
+	})
+	f.passkeys.EXPECT().RecordUse(gomock.Any(), 9, uint32(2), false).Return(nil)
+
+	device := passkeytest.New(t, "https://setly.test")
+	begin := func(path, body, token string) (request struct {
+		Token   string          `json:"token"`
+		Options json.RawMessage `json:"options"`
+	}) {
+		rec := f.send("POST", path, body, token)
+		if err := json.Unmarshal(rec.Body.Bytes(), &request); err != nil || rec.Code != http.StatusCreated || request.Token == "" ||
+			rec.Header().Get("Cache-Control") != "no-store" {
+			t.Fatalf("%s: statut %d, %v", path, rec.Code, err)
+		}
+		return request
+	}
+	finish := func(path, challenge string, credential json.RawMessage, token string) *httptest.ResponseRecorder {
+		body, err := json.Marshal(service.PasskeyResponsePayload{Token: challenge, Credential: credential})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return f.send("POST", path, string(body), token)
+	}
+
+	add := begin("/api/user/passkeys/register/begin", `{"name":"iPhone","current_password":"Password123!"}`, token)
+	rec := finish("/api/user/passkeys/register/finish", add.Token, device.Create(add.Options), token)
+	var fields map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &fields); err != nil || rec.Code != http.StatusCreated {
+		t.Fatalf("ajout: %d %s", rec.Code, rec.Body)
+	}
+	if keys := slices.Sorted(maps.Keys(fields)); !slices.Equal(keys, []string{"created_at", "id", "last_used_at", "name"}) {
+		t.Errorf("champs de la passkey = %v", keys)
+	}
+
+	f.redis.Set(failures, "4")
+	login := begin("/api/auth/passkey/begin", "", "")
+	if count, _ := f.redis.Get(failures); count != "4" {
+		t.Errorf("échecs de l'IP après une simple demande = %q, attendu 4", count)
+	}
+	device.SignCount = 2
+	rec = finish("/api/auth/passkey/finish", login.Token, device.Get(login.Options), "")
+	byPassword := f.send("POST", "/api/auth/login", `{"username":"zoe","password":"Password123!"}`, "")
+	if rec.Code != http.StatusOK || byPassword.Code != http.StatusOK {
+		t.Fatalf("connexions: %d %s, %d", rec.Code, rec.Body, byPassword.Code)
+	}
+	withoutTokens := func(body []byte) string {
+		var session map[string]any
+		if err := json.Unmarshal(body, &session); err != nil {
+			t.Fatal(err)
+		}
+		for _, name := range []string{"token", "refresh_token"} {
+			if value, _ := session[name].(string); value == "" {
+				t.Errorf("%s absent", name)
+			}
+			session[name] = ""
+		}
+		return fmt.Sprint(session)
+	}
+	if got, want := withoutTokens(rec.Body.Bytes()), withoutTokens(byPassword.Body.Bytes()); got != want {
+		t.Errorf("session = %s, attendu %s", got, want)
+	}
+
+	// Un refus compte comme un mot de passe incorrect, avec une réponse toujours identique.
+	first := finish("/api/auth/passkey/finish", login.Token, nil, "")
+	if count, _ := f.redis.Get(failures); first.Code != http.StatusUnauthorized || count != "1" {
+		t.Errorf("rejouée: statut %d, échecs %q", first.Code, count)
+	}
+	if strings.Contains(first.Body.String(), "zoe") || !strings.Contains(first.Body.String(), apierror.ErrPasskeyLoginFailed) {
+		t.Errorf("réponse = %s", first.Body)
 	}
 }
 

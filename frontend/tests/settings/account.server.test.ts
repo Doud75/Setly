@@ -48,7 +48,9 @@ describe('load', () => {
             loginMethods: methods,
             googleEnabled: false,
             emailStatus: null,
-            emailEnabled: false
+            emailEnabled: false,
+            passkeyEnabled: true,
+            passkeys: null
         });
     });
 

@@ -112,7 +112,7 @@ test.describe('Invitation System', () => {
         await guestPage.getByRole('link', { name: 'Se connecter' }).click();
         await guestPage.getByLabel("Nom d'utilisateur").fill(guestUser);
         await guestPage.locator('#password').fill('StrongPass1!');
-        await guestPage.getByRole('button', { name: 'Se connecter' }).click();
+        await guestPage.getByRole('button', { name: 'Se connecter', exact: true }).click();
 
         await expect(guestPage).toHaveURL(/\/join\//);
         await expect(guestPage.getByRole('heading', { level: 1, name: bandName })).toBeVisible();

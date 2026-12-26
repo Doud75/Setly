@@ -14,6 +14,9 @@ Les catégories utilisées sont : `Ajouté`, `Modifié`, `Déprécié`, `Retiré
 
 ### Ajouté
 
+- Connexion par passkey : se connecter avec Face ID, Touch ID ou son empreinte, sans mot de passe. Les passkeys
+  s'ajoutent, se renomment et se suppriment depuis « Mon Compte ». Désactivée tant que les variables
+  `WEBAUTHN_*` ne sont pas renseignées ([#131](https://github.com/Doud75/Setly/issues/131)).
 - Adresse email facultative : chaque membre peut en ajouter une à l'inscription ou depuis « Mon Compte », et la
   confirme avec un lien valable 24 heures. Elle servira à récupérer un compte dont le mot de passe est oublié.
   Désactivée tant que les variables `SMTP_*` ne sont pas renseignées

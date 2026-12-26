@@ -19,10 +19,12 @@ const OFFLINE_URL = '/offline';
 
 const ALL_CACHES = [STATIC_CACHE, PAGES_CACHE, API_CACHE];
 
-// « Mon Compte » affiche l'adresse email : rien n'en reste sur l'appareil.
+// « Mon Compte » affiche l'adresse email et les passkeys : rien n'en reste sur l'appareil.
 function isPrivate(url: string): boolean {
 	const path = new URL(url).pathname;
-	return ['/settings/account', '/api/user/email'].some((p) => path === p || path.startsWith(`${p}/`));
+	return ['/settings/account', '/api/user/email', '/api/user/passkeys'].some(
+		(p) => path === p || path.startsWith(`${p}/`)
+	);
 }
 
 /** Supprime ce qu'une version précédente a gardé, sans vider le reste du mode hors ligne. */
@@ -104,7 +106,7 @@ self.addEventListener('fetch', (event: FetchEvent) => {
 	}
 
 	if (path.startsWith('/api/auth') || path === '/logout') return;
-	// Étapes à usage unique de la connexion Google : rien à garder en cache.
+	// Étapes à usage unique de Google et des passkeys : rien à garder en cache.
 	if (path.startsWith('/auth/') || path.startsWith('/signup/google')) return;
 	// L'URL de la requête porte le token de confirmation dans son fragment : la mettre en
 	// cache le garderait sur l'appareil.
