@@ -17,6 +17,11 @@ Les catégories utilisées sont : `Ajouté`, `Modifié`, `Déprécié`, `Retiré
 - Connexion par passkey : se connecter avec Face ID, Touch ID ou son empreinte, sans mot de passe. Les passkeys
   s'ajoutent, se renomment et se suppriment depuis « Mon Compte ». Désactivée tant que les variables
   `WEBAUTHN_*` ne sont pas renseignées ([#131](https://github.com/Doud75/Setly/issues/131)).
+
+## [0.4.0] - 2026-12-26
+
+### Ajouté
+
 - Adresse email facultative : chaque membre peut en ajouter une à l'inscription ou depuis « Mon Compte », et la
   confirme avec un lien valable 24 heures. Elle servira à récupérer un compte dont le mot de passe est oublié.
   Désactivée tant que les variables `SMTP_*` ne sont pas renseignées
@@ -154,7 +159,8 @@ Première release publique, à l'ouverture du projet en open source.
   au même moment obtenaient la même position, la seconde insertion violait la contrainte
   `unique_position_in_setlist` et l'utilisateur recevait une erreur 500 ([#80](https://github.com/Doud75/Setly/issues/80)).
 
-[Non publié]: https://github.com/Doud75/Setly/compare/v0.3.0...HEAD
+[Non publié]: https://github.com/Doud75/Setly/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/Doud75/Setly/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/Doud75/Setly/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/Doud75/Setly/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/Doud75/Setly/releases/tag/v0.1.0
