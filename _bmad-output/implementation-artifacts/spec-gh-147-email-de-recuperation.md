@@ -2,13 +2,13 @@
 title: 'Ajouter et confirmer son adresse email'
 type: 'feature'
 created: '2026-12-26'
-status: 'in-review'
+status: 'done'
 baseline_revision: '1ba160b0110f65b6504145d6ed112496d2e7d7f6'
-review_loop_iteration: 0
+review_loop_iteration: 1
 followup_review_recommended: false
 context: ['{project-root}/CLAUDE.md']
 warnings: ['Branche partie de celle de #144 (PR 153). La migration 000016 est prise par la PR 156 (#149) : utiliser 000017.']
-deferred: []
+deferred: ['Limite des essais du mot de passe actuel (#152)', 'Compte Google sans mot de passe (#154)', 'Email ajouté avant la remise du compte (#148)']
 ---
 
 <intent-contract>
@@ -115,3 +115,7 @@ Deux relectures : sécurité, puis conformité et tests.
 ## Verification
 
 - `cd backend && go build ./... && go vet ./...`, `make test-backend`, `make test-unit`, `cd frontend && npm run check && npm run build`, ESLint sur les fichiers modifiés -- expected: aucune erreur
+
+## Auto Run Result
+
+Statut : `done`. Points « à corriger » traités, puis relus : aucun écart restant. En local : tests Go, 300 tests Vitest, svelte-check, build et ESLint passent. SQL exécuté par la CI de la PR 157. Aucun vrai fournisseur SMTP testé.
