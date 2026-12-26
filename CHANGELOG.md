@@ -12,6 +12,8 @@ Les catégories utilisées sont : `Ajouté`, `Modifié`, `Déprécié`, `Retiré
 
 ## [Non publié]
 
+## [0.5.0] - 2026-12-26
+
 ### Ajouté
 
 - Connexion par passkey : se connecter avec Face ID, Touch ID ou son empreinte, sans mot de passe. Les passkeys
@@ -172,7 +174,8 @@ Première release publique, à l'ouverture du projet en open source.
   au même moment obtenaient la même position, la seconde insertion violait la contrainte
   `unique_position_in_setlist` et l'utilisateur recevait une erreur 500 ([#80](https://github.com/Doud75/Setly/issues/80)).
 
-[Non publié]: https://github.com/Doud75/Setly/compare/v0.4.0...HEAD
+[Non publié]: https://github.com/Doud75/Setly/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/Doud75/Setly/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/Doud75/Setly/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/Doud75/Setly/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/Doud75/Setly/compare/v0.1.0...v0.2.0
