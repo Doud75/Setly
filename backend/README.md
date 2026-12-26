@@ -75,7 +75,7 @@ L'API sera accessible à l'adresse `http://localhost:8089`.
 
 ## Endpoints de l'API
 
-L'API expose 51 routes, toutes préfixées par `/api/`. La référence à jour, avec les payloads
+L'API expose 57 routes, toutes préfixées par `/api/`. La référence à jour, avec les payloads
 et les en-têtes attendus, est la **collection Postman** du dépôt :
 
 - [`backend/postman/setly.postman_collection.json`](postman/setly.postman_collection.json) — à importer dans Postman
@@ -88,6 +88,8 @@ En deux mots :
 | Auth | `POST /api/auth/{signup,login,refresh,logout}` | publique |
 | Google (si configuré) | `POST /api/auth/google/{start,callback,complete-signup}` | publique |
 | Moyens de connexion | `GET /api/user/identities`, et si Google est configuré `POST .../google/start`, `POST` et `DELETE .../google` | JWT seul |
+| Email (si configuré) | `GET`, `PUT` et `DELETE /api/user/email`, `POST /api/user/email/resend` | JWT seul |
+| Confirmation de l'email (si configuré) | `POST /api/auth/email/confirm` | publique |
 | Utilisateur | `GET /api/user/{info,bands}`, `PUT /api/user/{password,default-band}` | JWT, ou PAT `bands:read` pour les `GET` |
 | Tokens d'accès | `GET` et `POST /api/user/api-tokens`, `DELETE /api/user/api-tokens/{id}` | JWT seul |
 | Groupes | `POST /api/bands`, `GET` et `POST /api/bands/{bandId}/members`, `PUT .../role`, `DELETE .../{userId}`, `DELETE .../me` | JWT + `X-Band-ID`, ou PAT `bands:read` + `X-Band-ID` pour lister les membres |
@@ -96,7 +98,7 @@ En deux mots :
 | Chansons | `GET` et `POST /api/song`, `GET`, `PUT`, `DELETE /api/song/{id}` | JWT ou PAT `songs:*` + `X-Band-ID` |
 | Setlists | `GET` et `POST /api/setlist`, `GET`, `PUT`, `DELETE /api/setlist/{id}`, `POST .../duplicate`, `POST .../items`, `PUT .../items/order`, `PUT`, `DELETE /api/setlist/item/{itemId}` | JWT ou PAT `setlists:*` + `X-Band-ID` |
 | Interludes | `GET` et `POST /api/interlude`, `PUT /api/interlude/{id}` | JWT ou PAT `interludes:*` + `X-Band-ID` |
-| Système | `GET /api/health` | publique |
+| Système | `GET /api/health`, `GET /api/features` | publique |
 
 `PUT /api/user/password` ferme toutes les sessions du compte. Avec un `refresh_token` valide dans le corps, sa
 réponse contient la nouvelle session de l'appareil (`session`), sinon `session` vaut `null` et il faut se

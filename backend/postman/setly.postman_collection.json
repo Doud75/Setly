@@ -41,7 +41,7 @@
                 "signup"
               ]
             },
-            "description": "Crée un compte **et** son premier groupe. Retourne `token`, `refresh_token` et la liste des groupes.\n\nRoute soumise au rate limiting (`RATE_LIMIT_ENABLED`).\n\nLe script de test enregistre le token et le `bandId` — c'est la requête à lancer en premier sur une base vierge.",
+            "description": "Crée un compte **et** son premier groupe. Retourne `token`, `refresh_token` et la liste des groupes.\n\nRoute soumise au rate limiting (`RATE_LIMIT_ENABLED`).\n\nLe script de test enregistre le token et le `bandId` — c'est la requête à lancer en premier sur une base vierge.\n\n`email` est facultatif, et ignoré si l'envoi d'emails n'est pas configuré.",
             "auth": {
               "type": "noauth"
             },
@@ -312,6 +312,44 @@
             "body": {
               "mode": "raw",
               "raw": "{\n  \"signup_token\": \"\",\n  \"username\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Email : confirmer",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/email/confirm",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "email",
+                "confirm"
+              ]
+            },
+            "description": "`204`. Le `token` suit le `#` du lien reçu par email. `400` (`INVALID_EMAIL_TOKEN`) si le lien est inconnu, expiré, remplacé ou déjà utilisé, `409` (`EMAIL_TAKEN`) si l'adresse a été confirmée par un autre compte. `404` si l'envoi d'emails n'est pas configuré.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"token\": \"\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -657,6 +695,115 @@
               ]
             },
             "description": "`204`. `409` si c'est le dernier moyen de connexion du compte. `404` si Google n'est pas configuré. Le mot de passe actuel est exigé si le compte en a un : `401` s'il est faux, `429` après 5 échecs en 15 minutes.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"current_password\": \"{{password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Lire mon email",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/user/email",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "user",
+                "email"
+              ]
+            },
+            "description": "Retourne `email` (confirmé) et `pending_email` (en attente), ou `null`. `404` si l'envoi d'emails n'est pas configuré."
+          },
+          "response": []
+        },
+        {
+          "name": "Ajouter ou changer mon email",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/user/email",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "user",
+                "email"
+              ]
+            },
+            "description": "`201` avec `sent` : `false` si l'envoi a échoué, la demande étant quand même enregistrée. La réponse ne dit pas si l'adresse est déjà utilisée. `429` au-delà des limites d'envoi, sauf celle par destinataire : la réponse est alors la même, mais aucun email ne part et la demande précédente reste valable. La réponse prend au moins 2 secondes. Le mot de passe actuel est exigé si le compte en a un : `401` s'il est faux, `429` après 5 échecs en 15 minutes. `404` si l'envoi d'emails n'est pas configuré.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"\",\n  \"current_password\": \"{{password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Renvoyer la confirmation",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/user/email/resend",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "user",
+                "email",
+                "resend"
+              ]
+            },
+            "description": "Même réponse que l'ajout, sans mot de passe. Le lien précédent n'est plus valable. `404` si aucune adresse n'est en attente. `404` si l'envoi d'emails n'est pas configuré."
+          },
+          "response": []
+        },
+        {
+          "name": "Retirer mon email",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/user/email",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "user",
+                "email"
+              ]
+            },
+            "description": "`204`. Supprime l'adresse confirmée et la demande en attente. Le mot de passe actuel est exigé si le compte en a un : `401` s'il est faux, `429` après 5 échecs en 15 minutes. `404` si l'envoi d'emails n'est pas configuré.",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"current_password\": \"{{password}}\"\n}",
@@ -1900,6 +2047,28 @@
               }
             }
           ]
+        },
+        {
+          "name": "Fonctionnalités activées",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/features",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "features"
+              ]
+            },
+            "description": "`email` : vrai si l'envoi d'emails est configuré et valide.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
         }
       ]
     }

@@ -19,6 +19,21 @@ const OFFLINE_URL = '/offline';
 
 const ALL_CACHES = [STATIC_CACHE, PAGES_CACHE, API_CACHE];
 
+// « Mon Compte » affiche l'adresse email : rien n'en reste sur l'appareil.
+function isPrivate(url: string): boolean {
+	const path = new URL(url).pathname;
+	return ['/settings/account', '/api/user/email'].some((p) => path === p || path.startsWith(`${p}/`));
+}
+
+/** Supprime ce qu'une version précédente a gardé, sans vider le reste du mode hors ligne. */
+async function dropPrivateEntries(): Promise<void> {
+	for (const name of ALL_CACHES) {
+		const cache = await caches.open(name);
+		const keys = await cache.keys();
+		await Promise.all(keys.filter((key) => isPrivate(key.url)).map((key) => cache.delete(key)));
+	}
+}
+
 self.addEventListener('install', (event: ExtendableEvent) => {
 	event.waitUntil(
 		caches
@@ -65,6 +80,7 @@ self.addEventListener('activate', (event: ExtendableEvent) => {
 			.then((keys) =>
 				Promise.all(keys.filter((k) => !ALL_CACHES.includes(k)).map((k) => caches.delete(k)))
 			)
+			.then(dropPrivateEntries)
 			.then(() => {
 				return self.clients.claim();
 			})
@@ -90,6 +106,9 @@ self.addEventListener('fetch', (event: FetchEvent) => {
 	if (path.startsWith('/api/auth') || path === '/logout') return;
 	// Étapes à usage unique de la connexion Google : rien à garder en cache.
 	if (path.startsWith('/auth/') || path.startsWith('/signup/google')) return;
+	// L'URL de la requête porte le token de confirmation dans son fragment : la mettre en
+	// cache le garderait sur l'appareil.
+	if (path.startsWith('/confirm-email')) return;
 
 	if (request.mode === 'navigate') {
 		event.respondWith(networkFirstNavigation(request));
@@ -136,7 +155,7 @@ async function networkFirstNavigation(request: Request): Promise<Response> {
 		if (response.type === 'opaqueredirect' || (response.status >= 300 && response.status < 400)) {
 			return response;
 		}
-		if (response.ok) {
+		if (response.ok && !isPrivate(request.url)) {
 			await cachePut(PAGES_CACHE, request, response.clone(), 20);
 		}
 		return response;
@@ -152,7 +171,7 @@ async function networkFirstData(request: Request): Promise<Response> {
 	const cache = await caches.open(PAGES_CACHE);
 	try {
 		const response = await fetch(request);
-		if (response.ok) {
+		if (response.ok && !isPrivate(request.url)) {
 			await cachePut(PAGES_CACHE, request, response.clone(), 20);
 		}
 		return response;
@@ -172,7 +191,7 @@ async function networkFirstApi(request: Request): Promise<Response> {
 	const cache = await caches.open(API_CACHE);
 	try {
 		const response = await fetch(request);
-		if (response.ok) {
+		if (response.ok && !isPrivate(request.url)) {
 			await cachePut(API_CACHE, request, response.clone(), 50, 7 * 24 * 60 * 60);
 		}
 		return response;

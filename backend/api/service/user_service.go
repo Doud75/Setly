@@ -30,11 +30,16 @@ type UserService struct {
 	RefreshTokenRepo     repository.RefreshTokenRepository
 	MemberInvitationRepo repository.MemberInvitationRepository
 	JWTSecret            string
+	// Email est nil quand l'envoi d'emails n'est pas configuré.
+	Email *EmailService
 }
 
 type AuthPayload struct {
 	Username string `json:"username"`
 	Password string `json:"password"`
+	// Email est facultatif, et ignoré si l'envoi d'emails n'est pas configuré.
+	Email    string `json:"email"`
+	ClientIP string `json:"-"`
 }
 
 type LoginPayload struct {
@@ -69,10 +74,10 @@ type InviteMemberResult struct {
 }
 
 type AuthResponse struct {
-	Token         string              `json:"token"`
-	RefreshToken  string              `json:"refresh_token"`
+	Token         string               `json:"token"`
+	RefreshToken  string               `json:"refresh_token"`
 	Bands         []model.BandWithRole `json:"bands"`
-	DefaultBandID *int                `json:"default_band_id"`
+	DefaultBandID *int                 `json:"default_band_id"`
 }
 
 func (s UserService) Signup(ctx context.Context, payload AuthPayload) (*AuthResponse, error) {
@@ -81,6 +86,16 @@ func (s UserService) Signup(ctx context.Context, payload AuthPayload) (*AuthResp
 	}
 	if err := ValidatePassword(payload.Password); err != nil {
 		return nil, err
+	}
+
+	email := ""
+	if s.Email != nil {
+		email = SanitizeString(payload.Email)
+	}
+	if email != "" {
+		if err := ValidateEmail(email); err != nil {
+			return nil, err
+		}
 	}
 
 	payload.Username = SanitizeString(payload.Username)
@@ -95,7 +110,14 @@ func (s UserService) Signup(ctx context.Context, payload AuthPayload) (*AuthResp
 		return nil, err
 	}
 
-	return s.newSession(ctx, user.ID, "", []model.BandWithRole{})
+	session, err := s.newSession(ctx, user.ID, "", []model.BandWithRole{})
+	if err != nil {
+		return nil, err
+	}
+	if email != "" {
+		s.Email.requestAtSignup(ctx, EmailRequester{UserID: user.ID, SessionIssuedAt: time.Now(), IP: payload.ClientIP}, user.Username, email)
+	}
+	return session, nil
 }
 
 func (s UserService) Login(ctx context.Context, payload LoginPayload) (*AuthResponse, error) {

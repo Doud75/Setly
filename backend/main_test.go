@@ -1,11 +1,18 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"io"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -14,10 +21,13 @@ import (
 	"setlist/api/handler"
 	"setlist/api/middleware"
 	"setlist/api/model"
+	"setlist/api/repository"
 	"setlist/api/repository/mocks"
 	"setlist/api/service"
 	"setlist/auth"
 	"setlist/auth/oauth"
+	"setlist/config"
+	"setlist/mailer"
 
 	"github.com/alicebob/miniredis/v2"
 	"github.com/redis/go-redis/v9"
@@ -56,6 +66,11 @@ var protectedRoutes = map[string]routePolicy{
 	"POST /api/user/identities/google/start": {userOnly, false, "", true},
 	"POST /api/user/identities/google":       {userOnly, false, "", true},
 	"DELETE /api/user/identities/google":     {userOnly, false, "", true},
+
+	"GET /api/user/email":         {userOnly, false, "", true},
+	"PUT /api/user/email":         {userOnly, false, "", true},
+	"DELETE /api/user/email":      {userOnly, false, "", true},
+	"POST /api/user/email/resend": {userOnly, false, "", true},
 
 	"POST /api/bands":                               {userOnly, false, "", true},
 	"GET /api/bands/{bandId}/members":               {band, false, model.ScopeBandsRead, false},
@@ -97,11 +112,13 @@ var publicRoutes = map[string]bool{
 	"/api/auth/refresh":            true,
 	"/api/auth/logout":             true,
 	"/api/health":                  true,
+	"GET /api/features":            true,
 	"GET /api/invitations/{token}": true,
 
 	"POST /api/auth/google/start":           true,
 	"POST /api/auth/google/callback":        true,
 	"POST /api/auth/google/complete-signup": true,
+	"POST /api/auth/email/confirm":          true,
 }
 
 // adminOnly marque un handler enveloppé par le middleware admin.
@@ -129,6 +146,7 @@ func TestRouter_RoutePolicy(t *testing.T) {
 		rateLimiter:  middleware.NewRateLimiter(false, nil, nil),
 
 		googleEnabled: true,
+		emailEnabled:  true,
 	})
 
 	for route, policy := range protectedRoutes {
@@ -180,6 +198,7 @@ func TestRouter_CurrentSessionPolicy(t *testing.T) {
 		admin:         func(next http.Handler) http.Handler { return next },
 		rateLimiter:   middleware.NewRateLimiter(false, nil, nil),
 		googleEnabled: true,
+		emailEnabled:  true,
 	})
 
 	for route, policy := range protectedRoutes {
@@ -226,7 +245,7 @@ func TestRouter_EveryRouteIsListed(t *testing.T) {
 	}
 }
 
-func TestRouter_GoogleDisabled(t *testing.T) {
+func TestRouter_OptionalFeaturesDisabled(t *testing.T) {
 	pass := func(_ middleware.PATAccess, next http.Handler) http.Handler { return next }
 	mux := newRouter(routerDeps{
 		auth:         pass,
@@ -241,6 +260,11 @@ func TestRouter_GoogleDisabled(t *testing.T) {
 		"POST /api/user/identities/google/start",
 		"POST /api/user/identities/google",
 		"DELETE /api/user/identities/google",
+		"GET /api/user/email",
+		"PUT /api/user/email",
+		"DELETE /api/user/email",
+		"POST /api/user/email/resend",
+		"POST /api/auth/email/confirm",
 	} {
 		method, path, _ := strings.Cut(route, " ")
 		rec := httptest.NewRecorder()
@@ -261,16 +285,19 @@ func (stubGoogle) Exchange(context.Context, string, string, string) (oauth.Ident
 	return oauth.Identity{}, oauth.ErrInvalidIdentity
 }
 
-func TestRouter_GooglePublicRoutesAreRateLimited(t *testing.T) {
+func TestRouter_OptionalPublicRoutesAreRateLimited(t *testing.T) {
 	for _, path := range []string{
 		"/api/auth/google/start",
 		"/api/auth/google/callback",
 		"/api/auth/google/complete-signup",
+		"/api/auth/email/confirm",
 	} {
 		t.Run(path, func(t *testing.T) {
 			client := redis.NewClient(&redis.Options{Addr: miniredis.RunT(t).Addr()})
 			defer client.Close()
 			pass := func(_ middleware.PATAccess, next http.Handler) http.Handler { return next }
+			emails := mocks.NewMockUserEmailRepository(gomock.NewController(t))
+			emails.EXPECT().Confirm(gomock.Any(), gomock.Any()).Return(model.EmailChange{}, repository.ErrInvalidEmailToken).AnyTimes()
 			mux := newRouter(routerDeps{
 				auth:            pass,
 				authUserOnly:    pass,
@@ -278,6 +305,8 @@ func TestRouter_GooglePublicRoutesAreRateLimited(t *testing.T) {
 				rateLimiter:     middleware.NewRateLimiter(true, client, nil),
 				identityHandler: handler.IdentityHandler{IdentityService: service.IdentityService{Google: stubGoogle{}, Redis: client}},
 				googleEnabled:   true,
+				emailHandler:    handler.EmailHandler{EmailService: &service.EmailService{Emails: emails}},
+				emailEnabled:    true,
 			})
 			for i := 1; i <= 6; i++ {
 				rec := httptest.NewRecorder()
@@ -287,5 +316,186 @@ func TestRouter_GooglePublicRoutesAreRateLimited(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestNewEmailService(t *testing.T) {
+	complete := config.Config{
+		SMTPHost: "smtp.exemple.test", SMTPPort: "587", SMTPUsername: "identifiant-smtp", SMTPPassword: "secret-smtp",
+		SMTPFrom: "Setly <setly@exemple.test>", PublicURL: "https://setly.test/",
+	}
+	if s := newEmailService(complete, service.EmailService{}); s == nil || s.Sender == nil || s.PublicURL != "https://setly.test" {
+		t.Errorf("configuration complète: %+v", s)
+	}
+
+	var logs bytes.Buffer
+	log.SetOutput(&logs)
+	defer log.SetOutput(os.Stderr)
+	for name, breakIt := range map[string]func(*config.Config){
+		"incomplète":            func(c *config.Config) { c.SMTPPassword = "" },
+		"port invalide":         func(c *config.Config) { c.SMTPPort = "identifiant-smtp" },
+		"expéditeur invalide":   func(c *config.Config) { c.SMTPFrom = "secret-smtp" },
+		"adresse sans schéma":   func(c *config.Config) { c.PublicURL = "setly.test" },
+		"adresse avec identité": func(c *config.Config) { c.PublicURL = "https://secret-smtp@setly.test" },
+	} {
+		cfg := complete
+		breakIt(&cfg)
+		logs.Reset()
+		if s := newEmailService(cfg, service.EmailService{}); s != nil {
+			t.Errorf("%s: activé", name)
+		}
+		if logs.Len() == 0 || strings.Contains(logs.String(), "secret-smtp") || strings.Contains(logs.String(), "identifiant-smtp") {
+			t.Errorf("%s: journal = %q", name, logs.String())
+		}
+	}
+}
+
+func TestSMTPConfig(t *testing.T) {
+	got := smtpConfig(config.Config{SMTPHost: "h", SMTPPort: "p", SMTPUsername: "identifiant", SMTPPassword: "secret", SMTPFrom: "f"})
+	if want := (mailer.SMTPConfig{Host: "h", Port: "p", Username: "identifiant", Password: "secret", From: "f"}); got != want {
+		t.Errorf("configuration = %+v, attendu %+v", got, want)
+	}
+}
+
+type appFixture struct {
+	*http.ServeMux
+	redis             *miniredis.Miniredis
+	users             *mocks.MockUserRepository
+	sessions          *mocks.MockRefreshTokenRepository
+	emails            *mocks.MockUserEmailRepository
+	memberInvitations *mocks.MockMemberInvitationRepository
+}
+
+// newAppFixture câble la vraie application. Le port 1 n'écoute pas : aucun email ne part.
+func newAppFixture(t *testing.T, smtpPort string) appFixture {
+	t.Helper()
+	mr := miniredis.RunT(t)
+	client := redis.NewClient(&redis.Options{Addr: mr.Addr()})
+	t.Cleanup(func() { client.Close() })
+	ctrl := gomock.NewController(t)
+	f := appFixture{
+		redis: mr, users: mocks.NewMockUserRepository(ctrl),
+		sessions: mocks.NewMockRefreshTokenRepository(ctrl), emails: mocks.NewMockUserEmailRepository(ctrl),
+		memberInvitations: mocks.NewMockMemberInvitationRepository(ctrl),
+	}
+	f.ServeMux = newApp(config.Config{
+		JWTSecret: "secret", TrustedProxies: "10.0.0.0/8",
+		SMTPHost: "127.0.0.1", SMTPPort: smtpPort, SMTPUsername: "u", SMTPPassword: "p", SMTPFrom: "setly@exemple.test",
+		PublicURL: "https://setly.test",
+	}, client, repositories{users: f.users, refreshTokens: f.sessions, emails: f.emails, memberInvitations: f.memberInvitations})
+	return f
+}
+
+func (f appFixture) send(method, path, body, token string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	req.RemoteAddr = "10.0.0.1:1234"
+	req.Header.Set("X-Forwarded-For", "203.0.113.9")
+	req.Header.Set("Authorization", "Bearer "+token)
+	rec := httptest.NewRecorder()
+	f.ServeHTTP(rec, req)
+	return rec
+}
+
+func ipCounter(ip string) string {
+	return fmt.Sprintf("email:sends:ip:%x", sha256.Sum256([]byte(ip)))
+}
+
+func TestApp_SignupRequestsEmailConfirmation(t *testing.T) {
+	f := newAppFixture(t, "1")
+	f.users.EXPECT().CreateUser(gomock.Any(), "zoe", gomock.Any()).Return(model.User{ID: 7, Username: "zoe"}, nil)
+	f.sessions.EXPECT().CreateUserSession(gomock.Any(), 7, gomock.Any(), gomock.Any()).Return(nil)
+	saved := make(chan string, 1)
+	f.emails.EXPECT().SavePending(gomock.Any(), 7, gomock.Any(), gomock.Any()).
+		DoAndReturn(func(_ context.Context, _ int, pending model.EmailConfirmation, _ time.Time) error {
+			saved <- pending.Email
+			return errors.New("arrêt avant l'envoi")
+		})
+
+	if rec := f.send("POST", "/api/auth/signup", `{"username":"zoe","password":"Password123!","email":"zoe@exemple.test"}`, ""); rec.Code != http.StatusCreated {
+		t.Fatalf("statut %d: %s", rec.Code, rec.Body)
+	}
+	select {
+	case email := <-saved:
+		if email != "zoe@exemple.test" {
+			t.Errorf("email = %q", email)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("l'email de l'inscription est perdu")
+	}
+	if count, err := f.redis.Get(ipCounter("203.0.113.9")); err != nil || count != "1" {
+		t.Errorf("envois de l'IP du client = %q, %v ; clés %v", count, err, f.redis.Keys())
+	}
+}
+
+func TestApp_EmailRequestIsLimitedByClientIP(t *testing.T) {
+	f := newAppFixture(t, "1")
+	f.users.EXPECT().GetPasswordChangedAt(gomock.Any(), 7).Return(nil, nil).AnyTimes()
+	f.users.EXPECT().FindUserByID(gomock.Any(), 7).Return(model.User{ID: 7, Username: "zoe"}, nil).AnyTimes()
+	token, err := auth.GenerateJWT("secret", 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.redis.Set(ipCounter("203.0.113.9"), "20")
+	if rec := f.send("PUT", "/api/user/email", `{"email":"zoe@exemple.test"}`, token); rec.Code != http.StatusTooManyRequests {
+		t.Errorf("statut %d: %s", rec.Code, rec.Body)
+	}
+}
+
+func TestApp_InvitingExistingAccountCreatesInvitation(t *testing.T) {
+	f := newAppFixture(t, "1")
+	f.users.EXPECT().GetPasswordChangedAt(gomock.Any(), 7).Return(nil, nil)
+	f.users.EXPECT().IsUserInBand(gomock.Any(), 7, 1).Return(true, nil)
+	f.users.EXPECT().GetUserRoleInBand(gomock.Any(), 7, 1).Return("admin", nil)
+	f.users.EXPECT().FindUserByUsername(gomock.Any(), "zoe").Return(model.User{ID: 9, Username: "zoe"}, nil)
+	f.users.EXPECT().IsUserInBand(gomock.Any(), 9, 1).Return(false, nil)
+	f.memberInvitations.EXPECT().Create(gomock.Any(), 1, 9, 7).Return(nil)
+	token, err := auth.GenerateJWT("secret", 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest("POST", "/api/bands/1/members", strings.NewReader(`{"username":"zoe"}`))
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("X-Band-ID", "1")
+	rec := httptest.NewRecorder()
+	f.ServeHTTP(rec, req)
+	if rec.Code != http.StatusCreated {
+		t.Errorf("statut %d: %s", rec.Code, rec.Body)
+	}
+}
+
+func TestApp_FeaturesFollowRealConfiguration(t *testing.T) {
+	log.SetOutput(io.Discard)
+	defer log.SetOutput(os.Stderr)
+	for port, want := range map[string]string{"587": `{"email":true}`, "invalide": `{"email":false}`} {
+		f := newAppFixture(t, port)
+		if rec := f.send("GET", "/api/features", "", ""); rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != want {
+			t.Errorf("port %s: %d %s, attendu %s", port, rec.Code, rec.Body, want)
+		}
+		if rec := f.send("POST", "/api/auth/email/confirm", "x", ""); (rec.Code == http.StatusNotFound) != (port == "invalide") {
+			t.Errorf("port %s: confirmation, statut %d", port, rec.Code)
+		}
+	}
+}
+
+type fakeCleaner struct {
+	name string
+	done *[]string
+}
+
+func (c fakeCleaner) clean() error {
+	*c.done = append(*c.done, c.name)
+	return errors.New("panne") // ne doit pas arrêter les suivants
+}
+func (c fakeCleaner) CleanExpiredTokens(context.Context) error      { return c.clean() }
+func (c fakeCleaner) CleanExpiredInvitations(context.Context) error { return c.clean() }
+func (c fakeCleaner) CleanExpired(context.Context) error            { return c.clean() }
+
+func TestCleanExpired(t *testing.T) {
+	log.SetOutput(io.Discard)
+	defer log.SetOutput(os.Stderr)
+	var done []string
+	cleanExpired(context.Background(), fakeCleaner{"sessions", &done}, fakeCleaner{"invitations", &done}, fakeCleaner{"emails", &done})
+	if want := []string{"sessions", "invitations", "emails"}; !slices.Equal(done, want) {
+		t.Errorf("nettoyages = %v, attendu %v", done, want)
 	}
 }

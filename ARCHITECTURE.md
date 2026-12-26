@@ -41,7 +41,7 @@ Conséquence pratique quand tu développes : côté client, tu appelles simpleme
 
 ## Backend — Go, sans framework
 
-`backend/main.go` câble toutes les dépendances et enregistre les routes sur le `net/http.ServeMux` standard. Toutes les routes sont préfixées par `/api/`.
+`backend/main.go` câble toutes les dépendances (`newApp`) et enregistre les routes sur le `net/http.ServeMux` standard. Toutes les routes sont préfixées par `/api/`.
 
 ### Découpage en couches
 
@@ -64,6 +64,7 @@ Chaque couche ne connaît que la suivante. Les services dépendent d'**interface
 | `api/apierror/` | Système d'erreurs typées |
 | `api/middleware/` | Authentification, autorisation, limitation de débit |
 | `auth/` | Création et validation des JWT, hachage des mots de passe, fournisseur Google (`oauth/`) |
+| `mailer/` | Envoi d'emails en SMTP, derrière une interface |
 | `cache/` | Client Redis |
 | `config/` | Chargement des variables d'environnement |
 | `db/migrations/` | Migrations SQL `golang-migrate` |
@@ -109,9 +110,10 @@ Chaque route protégée déclare dans `backend/main.go` le scope qu'elle exige (
 - **Une nouvelle session contre un refresh token valide du même compte.** Sans lui, aucune session n'est ouverte : un JWT de 30 minutes ne doit pas se changer en session de 180 jours. SvelteKit lit le cookie et le transmet ; le proxy `/api/*` ne relaie pas cette route au navigateur, car sa réponse porte la session.
 - **Une connexion par mot de passe revérifie le hash sous le verrou** (`CreatePasswordSession`) : l'ancien mot de passe, vérifié juste avant le changement, n'ouvre pas de session juste après.
 - **`middleware.DenyPAT` refuse un JWT émis avant le changement** (`401`, code `SESSION_OUTDATED`), en comparant sa date d'émission à `users.password_changed_at` (`NULL` : jamais changé). Cela coûte une lecture en base par requête, sur ces routes seulement : compte, tokens d'accès, liaison Google, invitations, membres et groupes, lectures comprises. Le contrôle fait partie de `DenyPAT`, la valeur zéro de `PATAccess` : une route de ce type ne peut pas l'oublier, et `main_test.go` le vérifie route par route. Sur les autres routes, l'ancien JWT reste valable jusqu'à 30 minutes.
-- **Créer un token d'accès ou lier Google revérifie cette date sous le verrou du compte** (`requireCurrentSession` dans `api/repository`) : une demande passée juste avant le changement ne peut pas aboutir après.
+- **Créer un token d'accès, lier Google ou demander la confirmation d'un email revérifie cette date sous le verrou du compte** (`requireCurrentSession` dans `api/repository`) : une demande passée juste avant le changement ne peut pas aboutir après.
 - **La date d'émission est précise.** Le claim `iat_us` donne cette date à la microseconde, `iat` s'arrêtant à la seconde.
 - **Côté SvelteKit, `SESSION_OUTDATED` recharge la page.** Le proxy retire alors le cookie `jwt_token`, donc la requête suivante renouvelle la session ou mène à la connexion. Les actions qui appellent ces routes sont enveloppées par `requireCurrentSession` (`$lib/server/currentSession.ts`).
+- **La confirmation d'email en attente est supprimée** : un intrus a pu la demander. L'email déjà confirmé reste, comme un compte Google lié : « Mon Compte » le montre près du mot de passe et mène à son retrait.
 - **Un compte Google lié n'est pas délié** : « Mon Compte » prévient qu'il permet toujours de se connecter.
 - **L'ordre d'émission compte.** À la connexion et au renouvellement, le JWT est émis avant l'enregistrement de la session ; au changement de mot de passe, après.
 
@@ -131,6 +133,25 @@ Règles à préserver :
 - **`users.password_hash` peut être `NULL`.** La table `user_identities` porte les identités, et le dernier moyen de connexion d'un compte ne peut pas être retiré.
 - Le proxy `/api/*` ne relaie pas ces routes au navigateur : seules les routes serveur de SvelteKit les appellent. Le contrôle porte sur le chemin final, décodé et normalisé.
 - Les routes publiques répondent `201` tant que personne n'est authentifié : un `200` effacerait le compteur d'échecs de connexion.
+
+### Email de récupération
+
+Facultatif (variables `SMTP_*` et `ORIGIN`). `users.email` ne contient qu'une adresse confirmée ; `email_confirmations` porte la demande en attente, au plus une par compte. Rien n'utilise encore cet email : la récupération du compte est l'objet de [#148](https://github.com/Doud75/Setly/issues/148).
+
+1. `PUT /api/user/email` (ou l'inscription) enregistre la demande et envoie un lien `ORIGIN/confirm-email#<token>`, valable 24 heures. À l'inscription, la demande se fait en arrière-plan et n'échoue jamais côté utilisateur.
+2. La page lit le token, le retire de la barre d'adresse et attend un clic.
+3. `POST /api/auth/email/confirm` consomme la demande et remplace l'email. L'ancienne adresse est avertie, comme après un retrait.
+
+Règles à préserver :
+
+- **Le token reste dans le fragment de l'URL**, que le navigateur n'envoie à aucun serveur. Le service worker ignore cette page : l'URL de la requête, fragment compris, deviendrait une clé de cache. Seul le hash du token est en base. « Mon Compte », qui affiche l'adresse, n'est jamais mis en cache non plus.
+- **Ouvrir le lien ne confirme rien** : les antivirus de messagerie ouvrent les liens.
+- **L'unicité de l'email confirmé vient de l'index** `users_email_key`, sur `LOWER(email)`. Une confirmation prend un verrou consultatif sur l'adresse et la cherche avant de l'écrire : PostgreSQL journalise l'adresse quand l'index refuse une ligne. Une demande en attente ne réserve rien, et la réponse ne dit jamais que l'adresse est déjà prise : seul le titulaire l'apprend, en confirmant.
+- **Ajouter, changer ou retirer exige le mot de passe actuel**, si le compte en a un, avec le même compteur d'essais que Google. Un compte Google sans mot de passe n'a besoin que de sa session : à prendre en compte avant que cet email permette une récupération.
+- **Envois limités** : 5 par heure et par compte, 20 par heure et par IP (réseau /64 en IPv6), 200 par heure au total, 10 par jour et par boîte destinataire (sans le suffixe `+…`, ni les points pour Gmail). Le compte est fait avant de toucher à la demande précédente, et l'envoi est refusé si Redis ne répond pas. La limite totale atteinte est journalisée une fois par période.
+- **La limite par destinataire est muette** : un refus révélerait que d'autres comptes ont demandé cette adresse. La réponse est celle d'un envoi réussi, l'échange avec le serveur SMTP a lieu jusqu'au destinataire (`Sender.Rehearse`) et toute réponse dure au moins 2 secondes. À l'inscription, tout se passe après la réponse.
+- **Ni adresse, ni token, ni identifiant SMTP dans les journaux.** Les erreurs de `mailer` ne reprennent que l'étape et le code de la réponse, jamais son texte, qui cite souvent le destinataire.
+- **Le frontend suit ce que le backend a activé**, pas les variables, qui peuvent être remplies mais invalides. `GET /api/user/info` porte `has_email` seulement si les emails sont activés ; `hooks.server.ts` le lit déjà à chaque page. Les pages d'inscription et de confirmation, publiques, lisent `GET /api/features`. `has_email` ne va pas dans le cache Redis du profil.
 
 ## Frontend — SvelteKit et Svelte 5
 

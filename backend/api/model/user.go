@@ -8,6 +8,8 @@ type User struct {
 	Username     string    `json:"username"`
 	PasswordHash string    `json:"-"`
 	CreatedAt    time.Time `json:"created_at"`
+	// HasEmail n'est chargé que par InfoRepository.
+	HasEmail bool `json:"-"`
 }
 
 func (u User) HasPassword() bool {

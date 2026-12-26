@@ -44,6 +44,9 @@ const cases: [string, unknown, string, Fields][] = [
 		{ token_name: 'x', scopes: 'songs:read', expiration: '90' }
 	],
 	['revokeToken', accountActions.revokeToken, '/settings/account', { token_id: '3' }],
+	['saveEmail', accountActions.saveEmail, '/settings/account', { email: 'zoe@exemple.test' }],
+	['resendEmail', accountActions.resendEmail, '/settings/account', {}],
+	['removeEmail', accountActions.removeEmail, '/settings/account', {}],
 	['createBand', dashboardActions.createBand, '/dashboard', { name: 'x' }],
 	['setDefault', dashboardActions.setDefault, '/dashboard', { bandId: '3' }],
 	['leaveBand', dashboardActions.leaveBand, '/dashboard', { bandId: '3' }],

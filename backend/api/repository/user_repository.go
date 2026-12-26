@@ -227,8 +227,9 @@ func requireCurrentSession(ctx context.Context, tx pgx.Tx, userID int, issuedAt 
 	return nil
 }
 
-// ChangePassword écrit le mot de passe, révoque les tokens d'accès personnels et ferme
-// toutes les sessions du compte, dans une seule transaction. Une session n'est ouverte
+// ChangePassword écrit le mot de passe, révoque les tokens d'accès personnels, annule la
+// confirmation d'email en attente (un intrus a pu la demander) et ferme toutes les sessions
+// du compte, dans une seule transaction. Une session n'est ouverte
 // que si l'appareil présente un refresh token valide de ce compte.
 func (r *PgUserRepository) ChangePassword(ctx context.Context, change model.PasswordChange) (bool, error) {
 	tx, err := r.DB.Begin(ctx)
@@ -256,6 +257,10 @@ func (r *PgUserRepository) ChangePassword(ctx context.Context, change model.Pass
 	}
 
 	if _, err := tx.Exec(ctx, `UPDATE api_tokens SET revoked_at = NOW() WHERE user_id = $1 AND revoked_at IS NULL`, change.UserID); err != nil {
+		return false, err
+	}
+
+	if err := deletePendingEmail(ctx, tx, change.UserID); err != nil {
 		return false, err
 	}
 

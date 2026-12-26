@@ -43,7 +43,13 @@ describe('load', () => {
         const methods = { has_password: false, identities: [] };
         const fetch: FakeFetch = async (url) =>
             url === '/api/user/identities' ? json(200, methods) : json(500, { error: 'x' });
-        expect(await run(load, fetch)).toEqual({ apiTokens: null, loginMethods: methods, googleEnabled: false });
+        expect(await run(load, fetch)).toEqual({
+            apiTokens: null,
+            loginMethods: methods,
+            googleEnabled: false,
+            emailStatus: null,
+            emailEnabled: false
+        });
     });
 
     it('returns null when the list responds with an error', async () => {

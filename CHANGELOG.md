@@ -14,6 +14,10 @@ Les catégories utilisées sont : `Ajouté`, `Modifié`, `Déprécié`, `Retiré
 
 ### Ajouté
 
+- Adresse email facultative : chaque membre peut en ajouter une à l'inscription ou depuis « Mon Compte », et la
+  confirme avec un lien valable 24 heures. Elle servira à récupérer un compte dont le mot de passe est oublié.
+  Désactivée tant que les variables `SMTP_*` ne sont pas renseignées
+  ([#147](https://github.com/Doud75/Setly/issues/147)).
 - Connexion avec Google : créer un compte sans mot de passe, se connecter, et lier ou délier Google depuis
   « Mon Compte », en confirmant son mot de passe. Un compte créé avec Google peut ensuite en définir un. Désactivée tant que les
   variables `GOOGLE_*` ne sont pas renseignées

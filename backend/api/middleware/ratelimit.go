@@ -105,6 +105,11 @@ func getIP(r *http.Request, trusted []*net.IPNet) string {
 	return host
 }
 
+// ClientIP retourne l'IP du client, que la limitation de débit soit active ou non.
+func (rl *RateLimiter) ClientIP(r *http.Request) string {
+	return getIP(r, rl.trustedProxies)
+}
+
 // statusRecorder est un wrapper autour de http.ResponseWriter pour capturer le
 // code de statut renvoyé par le handler.
 type statusRecorder struct {

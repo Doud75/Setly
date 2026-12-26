@@ -1,6 +1,6 @@
 # Collection Postman — API Setly
 
-`setly.postman_collection.json` couvre les **51 routes** exposées par `backend/main.go`
+`setly.postman_collection.json` couvre les **57 routes** exposées par `backend/main.go`
 (collection Postman v2.1, importable aussi dans Insomnia, Bruno ou Hoppscotch).
 
 ## Importer
@@ -45,7 +45,7 @@ Deux réflexes pour que ça le reste :
 
 - **Auth** : `Bearer {{token}}` est défini au niveau de la collection et hérité partout ;
   les routes publiques (`signup`, `login`, `refresh`, `GET /api/invitations/{token}`,
-  `health`, `auth/google/*`) le désactivent individuellement.
+  `health`, `features`, `auth/google/*`, `auth/email/confirm`) le désactivent individuellement.
 - **Groupe actif** : la plupart des routes passent par `middleware.JWTAuth`, qui exige
   l'en-tête **`X-Band-ID`**. Sans lui : `400 En-tête X-Band-ID manquant.` Les routes du
   dossier *Utilisateur* passent par `JWTAuthUserOnly` et s'en dispensent.
@@ -55,8 +55,11 @@ Deux réflexes pour que ça le reste :
   `{ "error": { "code": "...", "message": "..." } }`.
 - **Google** : ces routes répondent `404` sans les variables `GOOGLE_*`. Le `code` et le `state`
   viennent d'un passage réel par Google : sans lui, elles ne se testent que sur leurs erreurs.
-- **Rate limiting** : `POST /api/auth/login`, `/api/auth/signup` et `/api/auth/google/*` sont limités quand
-  `RATE_LIMIT_ENABLED` est actif.
+- **Email** : ces routes répondent `404` sans les variables `SMTP_*` et `ORIGIN`. Le token vient de l'email
+  reçu, après le `#` du lien. `GET /api/features` dit si elles sont activées.
+- **Rate limiting** : `POST /api/auth/login`, `/api/auth/signup`, `/api/auth/google/*` et
+  `/api/auth/email/confirm` sont limités quand `RATE_LIMIT_ENABLED` est actif. Les envois d'emails ont leurs
+  propres limites, toujours actives.
 
 ⚠️ La collection attaque le backend **en direct** sur le port 8089. Le frontend, lui, passe
 par son proxy SvelteKit (`/api/*` sur le port 4000, voir
