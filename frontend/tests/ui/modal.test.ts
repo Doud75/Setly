@@ -357,7 +357,7 @@ describe('appelants', () => {
 
 	it('tableau de bord : les deux modales sont nommées et rendent le focus', async () => {
 		const band = { id: 1, name: 'Les Rockers', role: 'admin', is_default: true };
-		render(DashboardPage, { data: { bands: [band], activeBandId: '1' }, form: null });
+		render(DashboardPage, { data: { bands: [band], invitations: [], activeBandId: '1' }, form: null });
 
 		for (const [name, title] of [
 			['Créer un groupe', 'Créer un nouveau groupe'],
