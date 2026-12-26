@@ -75,7 +75,7 @@ L'API sera accessible à l'adresse `http://localhost:8089`.
 
 ## Endpoints de l'API
 
-L'API expose 51 routes, toutes préfixées par `/api/`. La référence à jour, avec les payloads
+L'API expose 52 routes, toutes préfixées par `/api/`. La référence à jour, avec les payloads
 et les en-têtes attendus, est la **collection Postman** du dépôt :
 
 - [`backend/postman/setly.postman_collection.json`](postman/setly.postman_collection.json) — à importer dans Postman
@@ -97,7 +97,7 @@ En deux mots :
 | Chansons | `GET` et `POST /api/song`, `GET`, `PUT`, `DELETE /api/song/{id}` | JWT ou PAT `songs:*` + `X-Band-ID` |
 | Setlists | `GET` et `POST /api/setlist`, `GET`, `PUT`, `DELETE /api/setlist/{id}`, `POST .../duplicate`, `POST .../items`, `PUT .../items/order`, `PUT`, `DELETE /api/setlist/item/{itemId}` | JWT ou PAT `setlists:*` + `X-Band-ID` |
 | Interludes | `GET` et `POST /api/interlude`, `PUT /api/interlude/{id}` | JWT ou PAT `interludes:*` + `X-Band-ID` |
-| Système | `GET /api/health` | publique |
+| Système | `GET /api/health`, `GET /api/features` | publique |
 
 `PUT /api/user/password` ferme toutes les sessions du compte. Avec un `refresh_token` valide dans le corps, sa
 réponse contient la nouvelle session de l'appareil (`session`), sinon `session` vaut `null` et il faut se

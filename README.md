@@ -113,7 +113,8 @@ ORIGIN=https://votre-domaine
 *   `ORIGIN` est l'adresse publique du site, celle des liens dans les emails.
 *   Redis est nécessaire : il compte les envois et les essais de mot de passe.
 *   En production, ces variables vont dans le `.env` du serveur, lu par le backend et le frontend.
-*   Une valeur invalide désactive aussi les emails : le backend l'indique au démarrage, dans une ligne `[email]`.
+*   Une valeur invalide désactive aussi les emails : le backend démarre normalement et l'indique dans une ligne `[email]`. L'interface suit ce que le backend a réellement activé.
+*   Au plus 200 emails de confirmation partent par heure. Une ligne `[email] limite totale` apparaît dans les journaux quand ce nombre est atteint.
 
 Avant d'activer l'envoi en production, le mainteneur doit :
 

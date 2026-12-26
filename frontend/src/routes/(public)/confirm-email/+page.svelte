@@ -9,21 +9,30 @@
 	// null : pas encore lu. Le serveur ne reçoit jamais le fragment de l'URL.
 	let token = $state<string | null>(null);
 	let isSubmitting = $state(false);
+	// Résultat d'un lien précédent, ouvert dans le même onglet.
+	let outdated = $state.raw<ActionData>(null);
+	let result = $derived(form === outdated ? null : form);
+
+	function readLink() {
+		const fragment = location.hash.slice(1);
+		if (!fragment) return false;
+		token = fragment;
+		// Le lien ne doit rester ni dans la barre d'adresse, ni dans l'historique.
+		history.replaceState(history.state, '', location.pathname);
+		return true;
+	}
 
 	onMount(() => {
-		const fragment = location.hash.slice(1);
-		if (fragment) {
-			token = fragment;
-			// Le lien ne doit rester ni dans la barre d'adresse, ni dans l'historique.
-			history.replaceState(history.state, '', location.pathname);
-		} else {
-			token = '';
-		}
+		if (!readLink()) token = '';
 	});
 </script>
 
-<!-- Un autre lien ouvert dans le même onglet ne change que le fragment. -->
-<svelte:window onhashchange={() => location.hash && location.reload()} />
+<!-- Un autre lien ouvert dans le même onglet ne recharge pas la page. -->
+<svelte:window
+	onhashchange={() => {
+		if (readLink()) outdated = form;
+	}}
+/>
 
 <svelte:head>
 	<title>Confirmer mon adresse email — Setly</title>
@@ -34,15 +43,15 @@
 	<div class="w-full max-w-md rounded-2xl bg-white p-8 text-center shadow-xl dark:bg-slate-800">
 		<h1 class="text-xl font-bold text-slate-900 dark:text-white">Confirmer mon adresse email</h1>
 
-		{#if form?.confirmed}
+		{#if result?.confirmed}
 			<p role="status" class="mt-4 text-sm text-slate-600 dark:text-slate-300">
 				Votre adresse email est confirmée.
 			</p>
 		{:else}
-			{#if form?.error}
-				<p role="alert" class="mt-4 text-sm font-medium text-red-500">{form.error}</p>
+			{#if result?.error}
+				<p role="alert" class="mt-4 text-sm font-medium text-red-500">{result.error}</p>
 			{/if}
-			{#if form?.final}
+			{#if result?.final}
 				<p class="mt-2 text-sm text-slate-600 dark:text-slate-300">
 					Vous pouvez faire une nouvelle demande depuis « Mon Compte ».
 				</p>
@@ -67,8 +76,9 @@
 					<Button isLoading={isSubmitting}>Confirmer mon adresse</Button>
 				</form>
 			{:else if token === ''}
-				<p role="alert" class="mt-4 text-sm text-slate-600 dark:text-slate-300">
-					Lien incomplet. Ouvrez de nouveau celui que vous avez reçu par email.
+				<p class="mt-4 text-sm text-slate-600 dark:text-slate-300">
+					Si vous venez de voir que votre adresse est confirmée, c'est terminé : vous pouvez fermer
+					cette page. Sinon, ouvrez de nouveau le lien reçu par email.
 				</p>
 			{/if}
 		{/if}

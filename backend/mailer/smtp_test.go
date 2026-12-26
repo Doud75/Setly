@@ -212,6 +212,30 @@ func TestSMTPSender_Send(t *testing.T) {
 	}
 }
 
+// Même échange qu'un envoi, chiffrement et destinataire compris, mais aucun message.
+func TestSMTPSender_Rehearse(t *testing.T) {
+	server := &fakeServer{}
+	if err := server.start(t).Rehearse(context.Background(), recipient); err != nil {
+		t.Fatal(err)
+	}
+	<-server.done
+	if got := server.received("RCPT"); len(got) != 1 || got[0] != "RCPT TO:<"+recipient+">" {
+		t.Errorf("destinataire = %q", got)
+	}
+	if len(server.received("AUTH")) != 1 || len(server.received("DATA")) != 0 || len(server.received("RSET")) != 1 {
+		t.Errorf("échange = %q", server.commands)
+	}
+
+	refusing := &fakeServer{replies: map[string]string{"RCPT": "550 <" + recipient + ">"}}
+	if err := refusing.start(t).Rehearse(context.Background(), recipient); !errors.Is(err, ErrNotSent) || strings.Contains(err.Error(), recipient) {
+		t.Errorf("destinataire refusé: %v", err)
+	}
+	sender, _ := NewSMTPSender(SMTPConfig{Host: "127.0.0.1", Port: "1", From: "setly@exemple.fr"})
+	if err := sender.Rehearse(context.Background(), recipient+"\r\nDATA"); err == nil || !strings.Contains(err.Error(), "destinataire invalide") {
+		t.Errorf("injection: %v", err)
+	}
+}
+
 func TestSMTPSender_RequiresTrustedEncryption(t *testing.T) {
 	send := func(sender *SMTPSender) error {
 		return sender.Send(context.Background(), Message{To: recipient, Subject: "s", Body: "b"})

@@ -32,8 +32,14 @@ const (
 )
 
 type fakeSender struct {
-	sent []mailer.Message
-	err  error
+	sent      []mailer.Message
+	rehearsed []string
+	err       error
+}
+
+func (f *fakeSender) Rehearse(_ context.Context, to string) error {
+	f.rehearsed = append(f.rehearsed, to)
+	return f.err
 }
 
 func (f *fakeSender) Send(_ context.Context, message mailer.Message) error {
@@ -49,6 +55,7 @@ type emailFixture struct {
 	sessions   *mocks.MockRefreshTokenRepository
 	emails     *mocks.MockUserEmailRepository
 	background []func() // tâches lancées sans attendre
+	pauses     []time.Duration
 	logs       bytes.Buffer
 }
 
@@ -70,6 +77,7 @@ func newEmailFixture(t *testing.T) *emailFixture {
 	f.EmailService = &EmailService{
 		Users: f.users, Emails: f.emails, Sender: f.sender, Redis: client, PublicURL: "https://setly.test",
 		Background: func(task func()) { f.background = append(f.background, task) },
+		Pause:      func(_ context.Context, d time.Duration) { f.pauses = append(f.pauses, d) },
 	}
 	log.SetOutput(&f.logs)
 	t.Cleanup(func() { log.SetOutput(os.Stderr) })
@@ -271,12 +279,11 @@ func TestEmailService_Limits(t *testing.T) {
 		"par adresse IP": {20, time.Hour, func(i int) (EmailRequester, string) {
 			return account(i+1, "203.0.113.1"), fmt.Sprintf("a%d@exemple.test", i)
 		}},
-		"par destinataire, sans tenir compte de la casse": {5, 24 * time.Hour, func(i int) (EmailRequester, string) {
-			email := "zoe@exemple.test"
-			if i%2 == 1 {
-				email = "ZOE@Exemple.test"
-			}
-			return account(i+1, fmt.Sprintf("203.0.113.%d", i)), email
+		"par réseau IPv6 /64": {20, time.Hour, func(i int) (EmailRequester, string) {
+			return account(i+1, fmt.Sprintf("2001:db8:1:2:%x::1", i)), fmt.Sprintf("a%d@exemple.test", i)
+		}},
+		"au total": {200, time.Hour, func(i int) (EmailRequester, string) {
+			return account(i+1, fmt.Sprintf("203.0.113.%d", i)), fmt.Sprintf("a%d@exemple.test", i)
 		}},
 	}
 	for name, tt := range tests {
@@ -296,8 +303,8 @@ func TestEmailService_Limits(t *testing.T) {
 			if _, err := f.Request(ctx, by, emailPayload(email, "")); !errors.Is(err, ErrTooManyEmails) {
 				t.Errorf("au-delà de la limite: %v", err)
 			}
-			if len(f.sender.sent) != tt.max {
-				t.Errorf("envois = %d, attendu %d", len(f.sender.sent), tt.max)
+			if len(f.sender.sent) != tt.max || len(f.sender.rehearsed) != 0 {
+				t.Errorf("envois = %d, attendu %d ; simulés = %v", len(f.sender.sent), tt.max, f.sender.rehearsed)
 			}
 			f.redis.FastForward(tt.window + time.Second)
 			if _, err := f.Request(ctx, by, emailPayload(email, "")); err != nil {
@@ -321,6 +328,134 @@ func TestEmailService_Limits(t *testing.T) {
 			t.Errorf("erreur = %v", err)
 		}
 	})
+}
+
+func TestEmailService_TotalLimitIsLoggedOnce(t *testing.T) {
+	f := newEmailFixture(t)
+	f.users.EXPECT().FindUserByID(gomock.Any(), gomock.Any()).Return(model.User{Username: "zoe"}, nil).AnyTimes()
+	f.redis.Set("email:sends:total:"+sha256Hex(""), "200")
+	for i := range 3 {
+		by := EmailRequester{UserID: i + 1, IP: fmt.Sprintf("203.0.113.%d", i)}
+		if _, err := f.Request(context.Background(), by, emailPayload(zoeEmail, "")); !errors.Is(err, ErrTooManyEmails) {
+			t.Errorf("erreur = %v", err)
+		}
+	}
+	if got := strings.Count(f.logs.String(), "limite totale"); got != 1 {
+		t.Errorf("journal = %q", f.logs.String())
+	}
+}
+
+// Rien ne doit distinguer cette réponse de celle d'un envoi : ni son contenu, ni sa durée,
+// ni une panne du serveur d'envoi.
+func TestEmailService_RecipientLimitIsSilent(t *testing.T) {
+	ctx := context.Background()
+	f := newEmailFixture(t)
+	f.users.EXPECT().FindUserByID(ctx, gomock.Any()).Return(model.User{Username: "zoe"}, nil).AnyTimes()
+	// gomock échoue si la limite atteinte n'empêche pas de toucher à la demande précédente.
+	f.emails.EXPECT().SavePending(ctx, gomock.Any(), gomock.Any(), gomock.Any()).Return(nil).Times(11)
+	request := func(i int, email string) EmailRequestResponse {
+		t.Helper()
+		response, err := f.Request(ctx, EmailRequester{UserID: i + 1, IP: fmt.Sprintf("203.0.113.%d", i)}, emailPayload(email, ""))
+		if err != nil {
+			t.Fatalf("demande %d: %v", i+1, err)
+		}
+		return response
+	}
+
+	for i := range 10 {
+		if response := request(i, []string{"zoe@exemple.test", "ZOE+a@Exemple.test"}[i%2]); !response.Sent {
+			t.Fatalf("demande %d non envoyée", i+1)
+		}
+	}
+	if f.sender.sent[1].To != "ZOE+a@Exemple.test" {
+		t.Errorf("destinataire modifié: %q", f.sender.sent[1].To)
+	}
+
+	if response := request(10, "Zoe+b@exemple.test"); !response.Sent {
+		t.Error("la limite est visible")
+	}
+	if len(f.sender.sent) != 10 || !slices.Equal(f.sender.rehearsed, []string{"Zoe+b@exemple.test"}) {
+		t.Errorf("envois = %d, simulés = %v", len(f.sender.sent), f.sender.rehearsed)
+	}
+
+	f.sender.err = mailer.ErrNotSent
+	if response := request(11, zoeEmail); response.Sent {
+		t.Error("une panne d'envoi révèle la limite")
+	}
+	f.sender.err = nil
+
+	// Le renvoi suit la même règle, sans renouveler le lien.
+	pending := zoeEmail
+	f.emails.EXPECT().GetStatus(ctx, 13).Return(model.EmailStatus{Pending: &pending}, nil)
+	if response, err := f.Resend(ctx, EmailRequester{UserID: 13, IP: "203.0.113.12"}); err != nil || !response.Sent {
+		t.Errorf("renvoi: %+v, %v", response, err)
+	}
+
+	if len(f.pauses) != 13 {
+		t.Fatalf("pauses = %v", f.pauses)
+	}
+	for i, d := range f.pauses {
+		if d <= 0 || d > 2*time.Second {
+			t.Errorf("pause %d = %v", i, d)
+		}
+	}
+
+	f.redis.FastForward(24*time.Hour + time.Second)
+	if response := request(13, zoeEmail); !response.Sent || len(f.sender.sent) != 11 {
+		t.Errorf("après la période: %+v, %d envois", response, len(f.sender.sent))
+	}
+	f.assertLogsAreClean(t)
+}
+
+// Les autres limites passent avant : sinon un refus manquerait seulement pour cette adresse.
+func TestEmailService_VisibleLimitsComeFirst(t *testing.T) {
+	for _, limit := range []string{"account:" + sha256Hex("1"), "ip:" + sha256Hex(requester.IP), "total:" + sha256Hex("")} {
+		f := newEmailFixture(t)
+		f.withoutPassword()
+		f.redis.Set("email:sends:"+limit, "200")
+		f.redis.Set("email:sends:recipient:"+sha256Hex(strings.ToLower(zoeEmail)), "10")
+		if _, err := f.Request(context.Background(), requester, emailPayload(zoeEmail, "")); !errors.Is(err, ErrTooManyEmails) {
+			t.Errorf("%s: %v", limit, err)
+		}
+	}
+}
+
+func TestEmailService_PauseStopsWithRequest(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	done := make(chan struct{})
+	go func() { (&EmailService{}).pause(ctx, time.Hour); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("l'attente continue après l'abandon de la requête")
+	}
+	started := time.Now()
+	(&EmailService{}).pause(context.Background(), 20*time.Millisecond)
+	if elapsed := time.Since(started); elapsed < 20*time.Millisecond {
+		t.Errorf("attente de %v", elapsed)
+	}
+}
+
+func TestEmailCountingKeys(t *testing.T) {
+	for input, want := range map[string]string{
+		"203.0.113.1": "203.0.113.1", "::ffff:203.0.113.1": "203.0.113.1",
+		"2001:db8:1:2:3:4:5:6": "2001:db8:1:2::/64", "2001:DB8:1:2::": "2001:db8:1:2::/64", "2001:db8:1:3::1": "2001:db8:1:3::/64",
+		"fe80::1%eth0": "fe80::/64", "": "", "inconnue": "inconnue",
+	} {
+		if got := network(input); got != want {
+			t.Errorf("network(%q) = %q, attendu %q", input, got, want)
+		}
+	}
+	for input, want := range map[string]string{
+		"Zoe@Exemple.test": "zoe@exemple.test", "zoe+a+b@exemple.test": "zoe@exemple.test", "zoe.d@exemple.test": "zoe.d@exemple.test",
+		"Z.o.e+a@Gmail.com": "zoe@gmail.com", "zo.e@googlemail.com": "zoe@gmail.com", "zo.e@gmail.com.test": "zo.e@gmail.com.test",
+		"+a@exemple.test": "+a@exemple.test",
+	} {
+		if got := mailbox(input); got != want {
+			t.Errorf("mailbox(%q) = %q, attendu %q", input, got, want)
+		}
+	}
 }
 
 func TestEmailService_Confirm(t *testing.T) {
@@ -357,6 +492,9 @@ func TestEmailService_Confirm(t *testing.T) {
 			}
 			if strings.Contains(f.sender.sent[0].Body, zoeEmail) {
 				t.Error("l'avertissement révèle la nouvelle adresse")
+			}
+			if !strings.Contains(f.sender.sent[0].Body, "retirez-la si ce n'est pas la vôtre") {
+				t.Error("l'avertissement ne demande pas de vérifier l'adresse du compte")
 			}
 		})
 	}
@@ -450,18 +588,17 @@ func TestUserService_SignupWithEmail(t *testing.T) {
 		return users.Signup(ctx, AuthPayload{Username: "zoe", Password: "Password123!", Email: email, ClientIP: requester.IP})
 	}
 	accountCreated := func(f *emailFixture) {
-		f.users.EXPECT().CreateUser(ctx, "zoe", gomock.Any()).Return(model.User{ID: 1, Username: "zoe"}, nil)
+		f.users.EXPECT().CreateUser(gomock.Any(), "zoe", gomock.Any()).Return(model.User{ID: 1, Username: "zoe"}, nil)
 		f.sessions.EXPECT().CreateUserSession(ctx, 1, gomock.Any(), gomock.Any()).Return(nil)
 	}
 	// Une demande est toujours permise à un compte neuf, qui n'a jamais changé de mot de passe.
 	savePending := func(f *emailFixture, err error) {
-		f.emails.EXPECT().SavePending(ctx, 1, gomock.Cond(func(p model.EmailConfirmation) bool { return p.Email == zoeEmail }), gomock.Any()).Return(err)
+		f.emails.EXPECT().SavePending(gomock.Any(), 1, gomock.Cond(func(p model.EmailConfirmation) bool { return p.Email == zoeEmail }), gomock.Any()).Return(err)
 	}
 
 	t.Run("en attente sans attendre l'envoi", func(t *testing.T) {
 		f := newEmailFixture(t)
 		accountCreated(f)
-		savePending(f, nil)
 		session, err := signup(f, " "+zoeEmail+" ")
 		if err != nil || session.Token == "" {
 			t.Fatalf("%+v, %v", session, err)
@@ -469,6 +606,7 @@ func TestUserService_SignupWithEmail(t *testing.T) {
 		if len(f.sender.sent) != 0 || len(f.background) != 1 {
 			t.Fatalf("envois pendant l'inscription = %d, en arrière-plan = %d", len(f.sender.sent), len(f.background))
 		}
+		savePending(f, nil) // après la réponse : sa durée ne dépend pas de l'adresse
 		f.runBackground()
 		if len(f.sender.sent) != 1 || f.sender.sent[0].To != zoeEmail || tokenOf(t, f.sender.sent[0]) == "" {
 			t.Errorf("envois = %+v", f.sender.sent)
@@ -505,7 +643,7 @@ func TestUserService_SignupWithEmail(t *testing.T) {
 		"demande non enregistrée": func(f *emailFixture) { savePending(f, errors.New("panne")) },
 		"Redis en panne":          func(f *emailFixture) { f.redis.Close() },
 		"limite atteinte": func(f *emailFixture) {
-			f.redis.Set("email:sends:recipient:"+sha256Hex(strings.ToLower(zoeEmail)), "5")
+			f.redis.Set("email:sends:recipient:"+sha256Hex(strings.ToLower(zoeEmail)), "10")
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -532,7 +670,7 @@ func TestEmailService_BackgroundSurvivesRequest(t *testing.T) {
 	f.Sender = senderFunc(func(ctx context.Context) { received <- ctx.Err() })
 	f.Background = nil
 	cancel()
-	f.sendInBackground(ctx, 1, mailer.Message{})
+	f.inBackground(ctx, func(ctx context.Context) { f.send(ctx, 1, mailer.Message{}) })
 	select {
 	case err := <-received:
 		if err != nil {
@@ -544,6 +682,8 @@ func TestEmailService_BackgroundSurvivesRequest(t *testing.T) {
 }
 
 type senderFunc func(context.Context)
+
+func (f senderFunc) Rehearse(context.Context, string) error { return nil }
 
 func (f senderFunc) Send(ctx context.Context, _ mailer.Message) error {
 	f(ctx)

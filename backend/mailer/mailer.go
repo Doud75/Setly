@@ -20,4 +20,7 @@ type Message struct {
 // il ne contient ni adresse, ni contenu, ni identifiant, ni réponse du serveur.
 type Sender interface {
 	Send(ctx context.Context, message Message) error
+	// Rehearse fait le même échange que Send jusqu'au destinataire compris, puis abandonne :
+	// aucun email ne part.
+	Rehearse(ctx context.Context, to string) error
 }

@@ -61,6 +61,8 @@ func (s *stubSender) Send(_ context.Context, message mailer.Message) error {
 	return s.err
 }
 
+func (s *stubSender) Rehearse(context.Context, string) error { return s.err }
+
 type emailHandlerFixture struct {
 	EmailHandler
 	sender   *stubSender
@@ -88,6 +90,7 @@ func newEmailHandlerFixture(t *testing.T) *emailHandlerFixture {
 		EmailService: &service.EmailService{
 			Users: f.users, Emails: f.emails, Sender: f.sender, Redis: client, PublicURL: "https://setly.test",
 			Background: func(task func()) { task() },
+			Pause:      func(context.Context, time.Duration) {},
 		},
 		ClientIP: func(*http.Request) string { return "203.0.113.1" },
 	}

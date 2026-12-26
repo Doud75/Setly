@@ -36,3 +36,16 @@ func testOptionalFeature(t *testing.T, enabled func(Config) bool, variables ...s
 		})
 	}
 }
+
+func TestLoad_SMTP(t *testing.T) {
+	t.Setenv("DATABASE_URL", "postgres://test")
+	t.Setenv("JWT_SECRET", "secret")
+	for _, name := range []string{"SMTP_HOST", "SMTP_PORT", "SMTP_USERNAME", "SMTP_PASSWORD", "SMTP_FROM", "ORIGIN"} {
+		t.Setenv(name, name)
+	}
+	c := Load()
+	got := [...]string{c.SMTPHost, c.SMTPPort, c.SMTPUsername, c.SMTPPassword, c.SMTPFrom, c.PublicURL}
+	if want := [...]string{"SMTP_HOST", "SMTP_PORT", "SMTP_USERNAME", "SMTP_PASSWORD", "SMTP_FROM", "ORIGIN"}; got != want {
+		t.Errorf("configuration = %v, attendu %v", got, want)
+	}
+}

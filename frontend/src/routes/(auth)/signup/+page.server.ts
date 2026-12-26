@@ -4,14 +4,16 @@ import { safeRedirect } from '$lib/server/redirect';
 import { setSessionCookies } from '$lib/server/session';
 import type { Actions, PageServerLoad } from './$types';
 
-export const load: PageServerLoad = () => ({ emailEnabled: isEmailEnabled() });
+export const load: PageServerLoad = async ({ fetch }) => ({
+    emailEnabled: (await isEmailEnabled(fetch)) === true
+});
 
 export const actions: Actions = {
     default: async ({ request, cookies, fetch, url }) => {
         const data = await request.formData();
         const username = data.get('username')?.toString() || '';
         const password = data.get('password')?.toString() || '';
-        const email = isEmailEnabled() ? (data.get('email')?.toString().trim() ?? '') : '';
+        const email = data.get('email')?.toString().trim() ?? '';
 
         const errors: Record<string, string> = {};
 

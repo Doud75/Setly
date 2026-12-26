@@ -748,7 +748,7 @@
                 "email"
               ]
             },
-            "description": "`201` avec `sent` : `false` si l'envoi a échoué, la demande étant quand même enregistrée. La réponse ne dit pas si l'adresse est déjà utilisée. `429` au-delà des limites d'envoi. Le mot de passe actuel est exigé si le compte en a un : `401` s'il est faux, `429` après 5 échecs en 15 minutes. `404` si l'envoi d'emails n'est pas configuré.",
+            "description": "`201` avec `sent` : `false` si l'envoi a échoué, la demande étant quand même enregistrée. La réponse ne dit pas si l'adresse est déjà utilisée. `429` au-delà des limites d'envoi, sauf celle par destinataire : la réponse est alors la même, mais aucun email ne part et la demande précédente reste valable. La réponse prend au moins 2 secondes. Le mot de passe actuel est exigé si le compte en a un : `401` s'il est faux, `429` après 5 échecs en 15 minutes. `404` si l'envoi d'emails n'est pas configuré.",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"email\": \"\",\n  \"current_password\": \"{{password}}\"\n}",
@@ -1905,6 +1905,28 @@
               }
             }
           ]
+        },
+        {
+          "name": "Fonctionnalités activées",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/features",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "features"
+              ]
+            },
+            "description": "`email` : vrai si l'envoi d'emails est configuré et valide.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
         }
       ]
     }

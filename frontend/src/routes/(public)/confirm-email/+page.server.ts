@@ -2,14 +2,13 @@ import { error, fail } from '@sveltejs/kit';
 import { isEmailEnabled } from '$lib/server/email';
 import type { Actions, PageServerLoad } from './$types';
 
-export const load: PageServerLoad = () => {
-	if (!isEmailEnabled()) throw error(404, 'Page introuvable.');
+export const load: PageServerLoad = async ({ fetch }) => {
+	// Backend injoignable : la page reste, l'utilisateur pourra réessayer avec son lien.
+	if ((await isEmailEnabled(fetch)) === false) throw error(404, 'Page introuvable.');
 };
 
 export const actions: Actions = {
 	default: async ({ request, fetch }) => {
-		if (!isEmailEnabled()) throw error(404, 'Page introuvable.');
-
 		const token = (await request.formData()).get('token')?.toString() ?? '';
 		const response = await fetch('/api/auth/email/confirm', {
 			method: 'POST',

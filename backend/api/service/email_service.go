@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net/netip"
 	"net/url"
 	"setlist/api/model"
 	"setlist/api/repository"
@@ -20,16 +21,21 @@ import (
 const (
 	emailTokenTTL    = 24 * time.Hour
 	confirmEmailPath = "/confirm-email"
-	// Borne un envoi en arrière-plan, délai du serveur SMTP compris.
+	// Borne une tâche en arrière-plan, délai du serveur SMTP compris.
 	backgroundTimeout = 30 * time.Second
+	// Durée minimale de la réponse à une demande acceptée, au-dessus d'un envoi habituel.
+	// Voir deliver.
+	minAnswerTime = 2 * time.Second
 )
 
 // Emails de confirmation permis par période. La limite par destinataire protège quelqu'un
-// dont on saisirait l'adresse depuis plusieurs comptes.
+// dont on saisirait l'adresse depuis plusieurs comptes ; la limite totale, la réputation du
+// domaine d'envoi.
 var (
 	accountEmailLimit   = emailLimit{"account", 5, time.Hour}
 	ipEmailLimit        = emailLimit{"ip", 20, time.Hour}
-	recipientEmailLimit = emailLimit{"recipient", 5, 24 * time.Hour}
+	totalEmailLimit     = emailLimit{"total", 200, time.Hour}
+	recipientEmailLimit = emailLimit{"recipient", 10, 24 * time.Hour}
 )
 
 type emailLimit struct {
@@ -51,6 +57,8 @@ type EmailService struct {
 	PublicURL string
 	// Background lance une tâche sans l'attendre. Nil : dans une goroutine.
 	Background func(task func())
+	// Pause attend la durée donnée. Nil : une vraie attente.
+	Pause func(ctx context.Context, d time.Duration)
 }
 
 // EmailRequester identifie l'appelant d'une demande de confirmation.
@@ -101,11 +109,7 @@ func (s *EmailService) Request(ctx context.Context, by EmailRequester, payload E
 	if err != nil {
 		return EmailRequestResponse{}, err
 	}
-	message, err := s.prepare(ctx, by, user.Username, email, s.Emails.SavePending)
-	if err != nil {
-		return EmailRequestResponse{}, err
-	}
-	return EmailRequestResponse{Sent: s.send(ctx, by.UserID, message)}, nil
+	return s.deliver(ctx, by, user.Username, email, s.Emails.SavePending)
 }
 
 // Resend remplace le lien de la demande en attente. L'ancien ne peut pas être renvoyé :
@@ -122,22 +126,54 @@ func (s *EmailService) Resend(ctx context.Context, by EmailRequester) (EmailRequ
 	if status.Pending == nil {
 		return EmailRequestResponse{}, repository.ErrNoPendingEmail
 	}
-	message, err := s.prepare(ctx, by, user.Username, *status.Pending, s.Emails.RenewPending)
-	if err != nil {
-		return EmailRequestResponse{}, err
-	}
-	return EmailRequestResponse{Sent: s.send(ctx, by.UserID, message)}, nil
+	return s.deliver(ctx, by, user.Username, *status.Pending, s.Emails.RenewPending)
 }
 
-// requestAtSignup enregistre la demande d'un compte qui vient d'être créé, puis l'envoie
-// sans attendre. Aucun échec ne remonte : le compte existe et l'email est facultatif.
-func (s *EmailService) requestAtSignup(ctx context.Context, by EmailRequester, username, email string) {
-	message, err := s.prepare(ctx, by, username, email, s.Emails.SavePending)
+// deliver enregistre la demande, l'envoie et attend le résultat. Quand le destinataire a déjà
+// reçu trop d'emails, rien ne part mais la réponse est la même : un refus révélerait que
+// d'autres comptes ont demandé cette adresse. Le serveur d'envoi est donc interrogé dans les
+// deux cas (une panne se voit aussi), et la durée minimale masque la différence restante.
+func (s *EmailService) deliver(ctx context.Context, by EmailRequester, username, email string, save savePending) (EmailRequestResponse, error) {
+	started := time.Now()
+	message, err := s.prepare(ctx, by, username, email, save)
+	if err != nil && !errors.Is(err, errRecipientLimit) {
+		return EmailRequestResponse{}, err
+	}
+	if err == nil {
+		err = s.Sender.Send(ctx, message)
+	} else {
+		log.Printf("[Warning][email] compte %d: %v", by.UserID, err)
+		err = s.Sender.Rehearse(ctx, email)
+	}
 	if err != nil {
-		log.Printf("[Warning][email] compte %d, inscription: %v", by.UserID, err)
+		log.Printf("[ERROR][email] compte %d: %v", by.UserID, err)
+	}
+	s.pause(ctx, minAnswerTime-time.Since(started))
+	return EmailRequestResponse{Sent: err == nil}, nil
+}
+
+func (s *EmailService) pause(ctx context.Context, d time.Duration) {
+	if s.Pause != nil {
+		s.Pause(ctx, d)
 		return
 	}
-	s.sendInBackground(ctx, by.UserID, message)
+	select {
+	case <-ctx.Done():
+	case <-time.After(d):
+	}
+}
+
+// requestAtSignup enregistre et envoie la demande d'un compte qui vient d'être créé, sans
+// attendre : ni un échec ni une limite ne se voient dans la réponse, durée comprise.
+func (s *EmailService) requestAtSignup(ctx context.Context, by EmailRequester, username, email string) {
+	s.inBackground(ctx, func(ctx context.Context) {
+		message, err := s.prepare(ctx, by, username, email, s.Emails.SavePending)
+		if err != nil {
+			log.Printf("[Warning][email] compte %d, inscription: %v", by.UserID, err)
+			return
+		}
+		s.send(ctx, by.UserID, message)
+	})
 }
 
 // Confirm applique une demande. Son lien suffit : il s'ouvre sur n'importe quel appareil,
@@ -166,16 +202,21 @@ func (s *EmailService) Remove(ctx context.Context, userID int, sessionIssuedAt t
 
 type savePending func(ctx context.Context, userID int, pending model.EmailConfirmation, sessionIssuedAt time.Time) error
 
+// errRecipientLimit ne sort pas du service : l'appelant reçoit la réponse habituelle.
+var errRecipientLimit = errors.New("too many emails for this recipient")
+
 // prepare compte l'envoi, puis enregistre la demande avec un nouveau token. Dans cet
-// ordre : au-delà d'une limite, la demande précédente reste valable.
+// ordre : au-delà d'une limite, la demande précédente reste valable. La limite par
+// destinataire vient en dernier : elle ne compte que si les autres sont respectées.
 func (s *EmailService) prepare(ctx context.Context, by EmailRequester, username, email string, save savePending) (mailer.Message, error) {
 	for _, limited := range []struct {
 		limit emailLimit
 		value string
 	}{
 		{accountEmailLimit, fmt.Sprint(by.UserID)},
-		{ipEmailLimit, by.IP},
-		{recipientEmailLimit, strings.ToLower(email)},
+		{ipEmailLimit, network(by.IP)},
+		{totalEmailLimit, ""},
+		{recipientEmailLimit, mailbox(email)},
 	} {
 		// Hachée : ni adresse email ni adresse IP dans les clés de Redis.
 		key := "email:sends:" + limited.limit.name + ":" + sha256Hex(limited.value)
@@ -183,9 +224,18 @@ func (s *EmailService) prepare(ctx context.Context, by EmailRequester, username,
 		if err != nil {
 			return mailer.Message{}, err
 		}
-		if count > limited.limit.max {
-			return mailer.Message{}, ErrTooManyEmails
+		if count <= limited.limit.max {
+			continue
 		}
+		switch limited.limit {
+		case recipientEmailLimit:
+			return mailer.Message{}, errRecipientLimit
+		case totalEmailLimit:
+			if count == limited.limit.max+1 { // une seule fois par période
+				log.Printf("[ERROR][email] limite totale de %d emails par heure atteinte", totalEmailLimit.max)
+			}
+		}
+		return mailer.Message{}, ErrTooManyEmails
 	}
 
 	token := rand.Text()
@@ -197,20 +247,45 @@ func (s *EmailService) prepare(ctx context.Context, by EmailRequester, username,
 	return confirmationMessage(email, username, s.PublicURL+confirmEmailPath+"#"+token), nil
 }
 
-// send journalise l'échec, sans l'adresse.
-func (s *EmailService) send(ctx context.Context, userID int, message mailer.Message) bool {
-	if err := s.Sender.Send(ctx, message); err != nil {
-		log.Printf("[ERROR][email] compte %d: %v", userID, err)
-		return false
+// network regroupe les adresses IPv6 d'un même client, qui dispose de tout un /64.
+func network(ip string) string {
+	address, err := netip.ParseAddr(ip)
+	if err != nil {
+		return ip
 	}
-	return true
+	address = address.Unmap().WithZone("")
+	if address.Is6() {
+		return netip.PrefixFrom(address, 64).Masked().String()
+	}
+	return address.String()
 }
 
-func (s *EmailService) sendInBackground(ctx context.Context, userID int, message mailer.Message) {
+// mailbox regroupe les adresses qui arrivent dans la même boîte. Pour compter seulement :
+// l'adresse enregistrée et utilisée reste celle saisie.
+func mailbox(email string) string {
+	local, domain, _ := strings.Cut(strings.ToLower(email), "@")
+	if base, _, tagged := strings.Cut(local, "+"); tagged && base != "" {
+		local = base
+	}
+	if domain == "gmail.com" || domain == "googlemail.com" {
+		local, domain = strings.ReplaceAll(local, ".", ""), "gmail.com"
+	}
+	return local + "@" + domain
+}
+
+// send journalise l'échec, sans l'adresse.
+func (s *EmailService) send(ctx context.Context, userID int, message mailer.Message) {
+	if err := s.Sender.Send(ctx, message); err != nil {
+		log.Printf("[ERROR][email] compte %d: %v", userID, err)
+	}
+}
+
+// inBackground survit à la requête en cours.
+func (s *EmailService) inBackground(ctx context.Context, run func(ctx context.Context)) {
 	task := func() {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), backgroundTimeout)
 		defer cancel()
-		s.send(ctx, userID, message)
+		run(ctx)
 	}
 	if s.Background == nil {
 		go task()
@@ -225,7 +300,9 @@ func (s *EmailService) warnPreviousAddress(ctx context.Context, change model.Ema
 	if change.PreviousEmail == "" || strings.EqualFold(change.PreviousEmail, change.NewEmail) {
 		return
 	}
-	s.sendInBackground(ctx, change.UserID, previousAddressMessage(change))
+	s.inBackground(ctx, func(ctx context.Context) {
+		s.send(ctx, change.UserID, previousAddressMessage(change))
+	})
 }
 
 func confirmationMessage(to, username, link string) mailer.Message {
@@ -262,7 +339,7 @@ Cette adresse email %s compte Setly « %s ». Elle n'est plus liée à ce compte
 
 Si vous êtes à l'origine de ce changement, vous n'avez rien à faire.
 
-Sinon, quelqu'un d'autre a accès à votre compte : connectez-vous à Setly et changez votre mot de passe depuis « Mon Compte », ce qui déconnecte tous les autres appareils.
+Sinon, quelqu'un d'autre a accès à votre compte : connectez-vous à Setly et changez votre mot de passe depuis « Mon Compte », ce qui déconnecte tous les autres appareils. Vérifiez ensuite l'adresse email indiquée au même endroit et retirez-la si ce n'est pas la vôtre : changer de mot de passe ne la retire pas.
 
 Setly
 `, action, change.Username),

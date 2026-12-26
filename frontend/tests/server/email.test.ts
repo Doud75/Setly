@@ -1,7 +1,5 @@
 // @vitest-environment node
-import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { env } from '$env/dynamic/private';
 import { isEmailEnabled } from '../../src/lib/server/email';
 import { validateEmail } from '../../src/lib/validation';
 import { handle } from '../../src/hooks.server';
@@ -20,14 +18,6 @@ import {
 	load as confirmLoad
 } from '../../src/routes/(public)/confirm-email/+page.server';
 
-const VARIABLES = [
-	'SMTP_HOST',
-	'SMTP_PORT',
-	'SMTP_USERNAME',
-	'SMTP_PASSWORD',
-	'SMTP_FROM',
-	'ORIGIN'
-];
 const SESSION = { token: 'jwt', refresh_token: 'refresh', bands: [] };
 
 function fakeEvent(
@@ -37,7 +27,7 @@ function fakeEvent(
 	const url = new URL('http://localhost/');
 	return {
 		url,
-		locals: { user: { id: 1 } },
+		locals: { user: { id: 1, has_email: false } as { id: number; has_email?: boolean } },
 		cookies: { get: vi.fn(), set: vi.fn(), delete: vi.fn() },
 		request: new Request(url, { method: 'POST', body: new URLSearchParams(fields) }),
 		fetch: vi.fn<(input: string, init?: RequestInit) => Promise<Response>>(async () => respond())
@@ -48,30 +38,40 @@ const run = async (handler: unknown, event: unknown) =>
 	(handler as (event: unknown) => unknown)(event);
 
 beforeEach(() => {
-	for (const name of VARIABLES) env[name] = 'valeur';
 	vi.spyOn(console, 'error').mockImplementation(() => {});
 });
 afterEach(() => {
-	for (const name of Object.keys(env)) delete env[name];
 	vi.restoreAllMocks();
 	vi.unstubAllGlobals();
 });
 
-describe('configuration', () => {
-	it.each(VARIABLES)('tout est désactivé sans %s', async (name) => {
-		expect(isEmailEnabled()).toBe(true);
-		env[name] = '';
-		expect(isEmailEnabled()).toBe(false);
-		expect(await run(signupLoad, {})).toEqual({ emailEnabled: false });
-		await expect(run(confirmLoad, {})).rejects.toMatchObject({ status: 404 });
-		await expect(run(confirmActions.default, fakeEvent({ token: 'T' }))).rejects.toMatchObject({
-			status: 404
-		});
+describe('activation', () => {
+	it.each([
+		['activé', () => Response.json({ email: true }), true],
+		['désactivé', () => Response.json({ email: false }), false],
+		['en erreur', () => new Response('', { status: 500 }), null],
+		['illisible', () => new Response('<html>'), null],
+		['injoignable', () => Promise.reject(new Error('panne')), null]
+	])('suit la réponse du backend : %s', async (_name, respond, expected) => {
+		const event = fakeEvent({}, respond);
+		expect(await isEmailEnabled(event.fetch as typeof fetch)).toBe(expected);
+		expect(event.fetch.mock.calls[0][0]).toBe('/api/features');
 
+		expect(await run(signupLoad, event)).toEqual({ emailEnabled: expected === true });
+		const confirmPage = expect(run(confirmLoad, event));
+		// En panne, la page reste : le lien n'est pas perdu.
+		if (expected === false) await confirmPage.rejects.toMatchObject({ status: 404 });
+		else await confirmPage.resolves.toBeUndefined();
+	});
+
+	it('page du compte : suit `has_email`, sans requête de plus', async () => {
 		const event = fakeEvent();
+		event.locals.user = { id: 1 };
 		expect(await run(accountLoad, event)).toMatchObject({ emailEnabled: false, emailStatus: null });
-		expect(event.fetch).toHaveBeenCalledTimes(2);
-		expect(event.fetch.mock.calls.map(([path]) => path)).not.toContain('/api/user/email');
+		expect(event.fetch.mock.calls.map(([path]) => path)).toEqual([
+			'/api/user/api-tokens',
+			'/api/user/identities'
+		]);
 	});
 });
 
@@ -100,7 +100,8 @@ describe('page du compte', () => {
 		async (_name, action, fields, [method, path, body]) => {
 			const event = fakeEvent(fields, () => Response.json({ sent: true }, { status: 201 }));
 			expect(await run(action, event)).toEqual({
-				emailMessage: expect.stringContaining('Email envoyé')
+				// Le conseil est toujours affiché : l'adresse a peut-être déjà reçu trop d'emails.
+				emailMessage: expect.stringMatching(/Email envoyé.*Si rien n'arrive.*réessayez demain/)
 			});
 			const [calledPath, init] = event.fetch.mock.calls[0];
 			expect([init?.method, calledPath, init?.body && JSON.parse(String(init.body))]).toEqual([
@@ -200,15 +201,6 @@ describe('inscription', () => {
 		expect(event.fetch).not.toHaveBeenCalled();
 	});
 
-	it("ignore l'email quand l'envoi n'est pas configuré", async () => {
-		env.SMTP_HOST = '';
-		const event = fakeEvent({ ...account, email: 'zoe@' }, () =>
-			Response.json(SESSION, { status: 201 })
-		);
-		await expect(run(signupActions.default, event)).rejects.toMatchObject({ status: 303 });
-		expect(sentBody(event)).toEqual(account);
-	});
-
 	it('transmet la configuration à la page', async () => {
 		const url = new URL('http://localhost/signup?redirectTo=/join/abc');
 		expect(await run(signupPageLoad, { url, data: { emailEnabled: true } })).toEqual({
@@ -257,40 +249,6 @@ describe('page de confirmation', () => {
 		expect(await open('/confirm-email')).toEqual({ user: null });
 		await expect(open('/confirm-emails')).rejects.toMatchObject({ location: '/login' });
 	});
-
-	// La clé du cache serait l'URL de la requête, fragment et token compris.
-	it('échappe au cache du service worker', async () => {
-		const listeners: Record<string, (event: unknown) => void> = {};
-		vi.stubGlobal('self', {
-			location: { origin: 'http://localhost' },
-			addEventListener: (type: string, listener: (event: unknown) => void) =>
-				(listeners[type] = listener)
-		});
-		const cache = {
-			match: vi.fn(async () => undefined),
-			put: vi.fn(),
-			keys: vi.fn(async () => [])
-		};
-		vi.stubGlobal('caches', { open: vi.fn(async () => cache), match: cache.match });
-		vi.stubGlobal(
-			'fetch',
-			vi.fn(async () => new Response('ok'))
-		);
-		// Chemin variable : sinon TypeScript applique à tous les tests les types du service worker.
-		const worker = '../../src/service-worker.ts';
-		await import(/* @vite-ignore */ worker);
-
-		const visit = async (path: string) => {
-			const respondWith = vi.fn();
-			const request = { method: 'GET', mode: 'navigate', url: `http://localhost${path}` };
-			listeners.fetch({ request, respondWith });
-			await respondWith.mock.calls[0]?.[0];
-			return respondWith.mock.calls.length;
-		};
-		expect(await visit('/song')).toBe(1);
-		expect(await visit('/confirm-email#TOKEN')).toBe(0);
-		expect(await visit('/confirm-email/__data.json')).toBe(0);
-	});
 });
 
 describe('session', () => {
@@ -336,9 +294,4 @@ describe('validateEmail', () => {
 	])('refuse %j', (email) => {
 		expect(validateEmail(email).success).toBe(false);
 	});
-});
-
-it('les deux côtés lisent les mêmes variables', () => {
-	const config = readFileSync('../backend/config/config.go', 'utf8');
-	for (const name of VARIABLES) expect(config).toContain(`os.Getenv("${name}")`);
 });

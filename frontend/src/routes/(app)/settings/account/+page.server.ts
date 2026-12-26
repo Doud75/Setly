@@ -2,7 +2,6 @@ import { fail, redirect, type Cookies } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
 import type { ApiToken, CreatedApiToken, EmailStatus, LoginMethods } from '$lib/types';
 import { requireCurrentSession, withCurrentSession } from '$lib/server/currentSession';
-import { isEmailEnabled } from '$lib/server/email';
 import { isGoogleEnabled } from '$lib/server/google';
 import { clearSessionCookies, setSessionCookies, type SessionResponse } from '$lib/server/session';
 import { validateEmail } from '$lib/validation';
@@ -56,10 +55,18 @@ async function callEmailApi(fetch: typeof globalThis.fetch, { path, method, body
 
 const EMAIL_ERROR = "L'opération a échoué. Réessayez plus tard.";
 
-/** La demande est enregistrée même si l'envoi a échoué : la page propose alors de renvoyer. */
+/**
+ * La demande est enregistrée même si l'envoi a échoué : la page propose alors de renvoyer.
+ * `sent` est aussi vrai quand l'adresse a déjà reçu trop d'emails, sans que l'API le dise.
+ */
 function emailRequested(result: { sent?: boolean } | null) {
     return result?.sent
-        ? { emailMessage: 'Email envoyé. Ouvrez le lien reçu pour confirmer votre adresse.' }
+        ? {
+              emailMessage:
+                  "Email envoyé. Ouvrez le lien reçu pour confirmer votre adresse. Si rien n'arrive d'ici " +
+                  "quelques minutes, vérifiez l'adresse et vos spams, puis réessayez demain : une même " +
+                  "adresse ne reçoit que quelques emails par jour."
+          }
         : { emailError: "L'email n'a pas pu être envoyé. Vérifiez l'adresse, puis renvoyez-le." };
 }
 
@@ -67,7 +74,8 @@ export const load: PageServerLoad = async ({ fetch, url, locals }) => {
     // Une navigation côté client ne relance pas le layout, qui fait le même contrôle.
     if (!locals.user) throw redirect(303, '/login');
 
-    const emailEnabled = isEmailEnabled();
+    // Le backend n'envoie `has_email` que si l'envoi d'emails est activé.
+    const emailEnabled = locals.user.has_email !== undefined;
     const [apiTokens, loginMethods, emailStatus] = await withCurrentSession({ fetch, url }, (fetch) =>
         Promise.all([
             loadOrNull<ApiToken[]>(fetch, '/api/user/api-tokens'),

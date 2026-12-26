@@ -93,6 +93,10 @@ func (r *PgUserEmailRepository) RenewPending(ctx context.Context, userID int, pe
 
 // Confirm consomme la demande et remplace l'email du compte. Le compte est verrouillé
 // avant la demande, dans le même ordre que ChangePassword. En cas d'erreur, rien ne change.
+//
+// L'index unique garantit l'unicité, mais PostgreSQL journalise l'adresse quand il refuse une
+// écriture. Les confirmations d'une même adresse passent donc une par une, et l'adresse est
+// cherchée avant d'être écrite.
 func (r *PgUserEmailRepository) Confirm(ctx context.Context, tokenHash string) (model.EmailChange, error) {
 	tx, err := r.DB.Begin(ctx)
 	if err != nil {
@@ -129,8 +133,22 @@ func (r *PgUserEmailRepository) Confirm(ctx context.Context, tokenHash string) (
 		return model.EmailChange{}, err
 	}
 
+	// Dans une instruction à part : la suivante voit alors ce que l'autre transaction a validé.
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('user-email:' || LOWER($1::text), 0))`, change.NewEmail); err != nil {
+		return model.EmailChange{}, err
+	}
+	var taken bool
+	takenQuery := `SELECT EXISTS (SELECT 1 FROM users WHERE LOWER(email) = LOWER($1) AND id <> $2)`
+	if err := tx.QueryRow(ctx, takenQuery, change.NewEmail, userID).Scan(&taken); err != nil {
+		return model.EmailChange{}, err
+	}
+	if taken {
+		return model.EmailChange{}, ErrEmailTaken
+	}
+
 	if _, err := tx.Exec(ctx, `UPDATE users SET email = $1 WHERE id = $2`, change.NewEmail, userID); err != nil {
 		var pgErr *pgconn.PgError
+		// Filet : une écriture qui n'est pas passée par ce verrou.
 		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
 			return model.EmailChange{}, ErrEmailTaken
 		}

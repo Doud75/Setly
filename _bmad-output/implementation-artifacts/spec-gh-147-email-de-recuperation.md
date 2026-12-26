@@ -31,9 +31,13 @@ deferred: []
 - Ajouter, changer ou retirer : mot de passe demandé si le compte en a un, avec le même compteur d'essais que la liaison Google. Renvoyer la confirmation ne le demande pas.
 - Créer une demande revérifie sous le verrou du compte que la session n'est pas antérieure au dernier changement de mot de passe. Changer de mot de passe supprime la demande en attente, dans la même transaction.
 - L'ancienne adresse reste active jusqu'à la confirmation, puis reçoit un avertissement. Le retrait d'une adresse confirmée l'avertit aussi.
-- Envois limités par compte, par adresse IP et par adresse destinataire.
+- Envois limités par compte, par adresse IP (réseau /64 en IPv6), par boîte destinataire (sans tenir compte du suffixe `+…`, ni des points pour Gmail) et au total. La normalisation sert seulement au comptage : l'adresse enregistrée reste celle saisie.
+- Limite par destinataire atteinte : même réponse qu'un envoi réussi, sans envoi, et la demande précédente reste valable. Sinon la limite révélerait qu'un autre compte a demandé cette adresse. L'interface dit toujours quoi faire si rien n'arrive.
+- Un membre qui change son mot de passe voit l'email de récupération, confirmé ou en attente, et comment le retirer. L'avertissement envoyé à l'ancienne adresse demande aussi de vérifier l'adresse du compte.
+- L'adresse n'est jamais gardée dans les caches du service worker.
+- Le frontend affiche la fonctionnalité seulement si le backend l'a réellement activée, même avec une configuration SMTP remplie mais invalide.
 - Routes du compte interdites aux tokens d'accès personnels.
-- Ni token, ni adresse, ni identifiant SMTP dans les journaux ou les messages d'erreur, erreurs du serveur SMTP comprises.
+- Ni token, ni adresse, ni identifiant SMTP dans les journaux ou les messages d'erreur, erreurs du serveur SMTP et journaux de PostgreSQL compris.
 - Contenu des emails en texte brut, en français, avec le nom du compte concerné. Aucune donnée saisie ne peut ajouter un en-tête ou un destinataire.
 - Migration `000017`.
 
@@ -59,7 +63,7 @@ deferred: []
 | Inscription avec email | Adresse valide | Compte créé sans attendre l'envoi, état « en attente » | L'échec d'envoi n'empêche rien |
 | Inscription sans email | — | Comme aujourd'hui | — |
 | Message d'incitation | Connecté, sans email confirmé | Affiché, masquable 30 jours sur l'appareil | — |
-| Limite d'envois atteinte | — | Refus, demande précédente inchangée | 429 |
+| Limite d'envois atteinte, par compte, IP ou total | — | Refus, demande précédente inchangée | 429 |
 
 </intent-contract>
 
@@ -89,10 +93,23 @@ deferred: []
 
 ## Spec Change Log
 
+- Après relecture : comptage des envois durci, limite par destinataire muette, email montré au changement de mot de passe, caches, journaux de PostgreSQL et configuration invalide.
+
 ## Review Triage Log
+
+Deux relectures : sécurité, puis conformité et tests.
+
+- high, à corriger : un email confirmé par un intrus survit au changement de mot de passe sans que le membre le remarque. Le retrait automatique est écarté : il supprimerait aussi l'email légitime.
+- medium, à corriger : limite par destinataire contournable, sans limite totale ; elle révélait aussi une demande faite par un autre compte.
+- medium, à corriger : PostgreSQL journalise l'adresse quand la contrainte d'unicité est violée.
+- medium, à corriger : configuration SMTP invalide, l'interface propose l'email alors que le backend l'a désactivé.
+- low, à corriger : adresse gardée dans le cache hors ligne ; message trompeur après rechargement de la page de confirmation ; câblage de `main.go` non testé.
+- Reporté : #152 (essais du mot de passe actuel), #154 (compte sans mot de passe).
+- À traiter dans #148 : un compte créé par un admin peut avoir reçu un email avant d'être remis au membre.
 
 ## Design Notes
 
+- Limite par destinataire : quelqu'un qui la cherche peut encore la déduire, car l'adresse n'apparaît pas « en attente ». Accepté : cela révèle seulement que l'adresse a reçu 10 demandes dans la journée, pas de qui.
 - Un compte Google sans mot de passe peut ajouter un email avec sa seule session. #154 et #148 devront en tenir compte avant que cet email permette une récupération.
 
 ## Verification

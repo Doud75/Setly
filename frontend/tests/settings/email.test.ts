@@ -58,6 +58,9 @@ describe('Mon Compte', () => {
 			form
 		});
 
+	const warning = () =>
+		document.querySelector('a[href="#email"]')?.closest('p')?.textContent?.replace(/\s+/g, ' ');
+
 	it("ne mentionne pas l'email quand l'envoi n'est pas configuré", () => {
 		account(null, { emailEnabled: false });
 		expect(text().toLowerCase()).not.toContain('email');
@@ -66,6 +69,7 @@ describe('Mon Compte', () => {
 	it("sans email : permet seulement de l'ajouter, avec le mot de passe", () => {
 		account({ email: null, pending_email: null });
 		expect(fieldsOf('?/saveEmail')).toEqual({ email: '', current_password: '' });
+		expect(warning()).toBeUndefined();
 		expect(fieldsOf('?/resendEmail')).toBeNull();
 		expect(fieldsOf('?/removeEmail')).toBeNull();
 	});
@@ -73,7 +77,8 @@ describe('Mon Compte', () => {
 	it('en attente : permet de renvoyer sans mot de passe, et de retirer', () => {
 		account({ email: null, pending_email: 'zoe@exemple.test' });
 		expect(text()).toContain('zoe@exemple.test — en attente de confirmation');
-		expect(text()).toContain('La confirmation de votre adresse email sera annulée');
+		expect(warning()).toContain("La confirmation de l'adresse email zoe@exemple.test sera annulée");
+		expect(warning()).not.toContain('restera liée');
 		expect(fieldsOf('?/resendEmail')).toEqual({});
 		expect(fieldsOf('?/removeEmail')).toEqual({ current_password: '' });
 	});
@@ -82,11 +87,20 @@ describe('Mon Compte', () => {
 		account({ email: 'ancienne@exemple.test', pending_email: 'zoe@exemple.test' });
 		expect(text()).toContain('ancienne@exemple.test — confirmée');
 		expect(text()).toContain('votre adresse actuelle reste active');
+		expect(warning()).toContain("L'adresse email ancienne@exemple.test restera liée à ce compte");
+		expect(warning()).toContain('zoe@exemple.test sera annulée');
+	});
+
+	it("changement de mot de passe : montre l'adresse confirmée et mène au retrait", () => {
+		account({ email: 'zoe@exemple.test', pending_email: null });
+		expect(warning()).toContain("L'adresse email zoe@exemple.test restera liée à ce compte");
+		expect(warning()).not.toContain('annulée');
+		const target = document.querySelector('a[href="#email"]')!.getAttribute('href')!;
+		expect(document.querySelector(`${target} form[action="?/removeEmail"]`)).not.toBeNull();
 	});
 
 	it('compte sans mot de passe : ne le demande pas', () => {
 		account({ email: 'zoe@exemple.test', pending_email: null }, { hasPassword: false });
-		expect(text()).not.toContain('La confirmation de votre adresse email sera annulée');
 		expect(fieldsOf('?/saveEmail')).toEqual({ email: '' });
 		expect(fieldsOf('?/removeEmail')).toEqual({});
 	});
@@ -201,7 +215,23 @@ describe('page de confirmation', () => {
 	it('sans token, explique quoi faire', () => {
 		open('/confirm-email');
 		expect(document.querySelector('form')).toBeNull();
-		expect(text()).toContain('Lien incomplet.');
+		// Aussi ce que voit quelqu'un qui recharge la page après avoir confirmé.
+		expect(text()).toContain('Si vous venez de voir que votre adresse est confirmée');
+		expect(text()).toContain('ouvrez de nouveau le lien reçu par email');
+	});
+
+	it('un second lien ouvert dans le même onglet remplace le premier et son résultat', () => {
+		open('/confirm-email#PREMIER', { confirmed: true });
+		expect(document.querySelector('form')).toBeNull();
+
+		history.replaceState(history.state, '', '#SECOND');
+		window.dispatchEvent(new HashChangeEvent('hashchange'));
+		flushSync();
+		expect(Object.fromEntries(new FormData(document.querySelector('form')!))).toEqual({
+			token: 'SECOND'
+		});
+		expect(location.href).not.toContain('SECOND');
+		expect(submissions).toHaveLength(0);
 	});
 
 	it.each([

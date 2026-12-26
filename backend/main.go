@@ -16,6 +16,8 @@ import (
 	"setlist/db"
 	"setlist/mailer"
 	"time"
+
+	"github.com/redis/go-redis/v9"
 )
 
 func main() {
@@ -23,60 +25,97 @@ func main() {
 	dbPool := db.NewConnection(cfg.DatabaseURL)
 	defer dbPool.Close()
 
-	redisClient := cache.NewClient(cfg.RedisURL)
-
-	userRepo := &repository.PgUserRepository{DB: dbPool}
 	refreshTokenRepo := &repository.PgRefreshTokenRepository{DB: dbPool}
+	emailRepo := &repository.PgUserEmailRepository{DB: dbPool}
+	invitationRepo := &repository.PgInvitationRepository{DB: dbPool}
+	app := newApp(cfg, cache.NewClient(cfg.RedisURL), repositories{
+		users:         &repository.PgUserRepository{DB: dbPool},
+		refreshTokens: refreshTokenRepo,
+		emails:        emailRepo,
+		interludes:    &repository.PgInterludeRepository{DB: dbPool},
+		infos:         &repository.PgInfoRepository{DB: dbPool},
+		songs:         &repository.PgSongRepository{DB: dbPool},
+		setlists:      &repository.PgSetlistRepository{DB: dbPool},
+		invitations:   invitationRepo,
+		apiTokens:     &repository.PgAPITokenRepository{DB: dbPool},
+		identities:    &repository.PgUserIdentityRepository{DB: dbPool},
+	})
+
+	go func() {
+		cleanExpired(context.Background(), refreshTokenRepo, invitationRepo, emailRepo)
+		ticker := time.NewTicker(24 * time.Hour)
+		defer ticker.Stop()
+		for range ticker.C {
+			cleanExpired(context.Background(), refreshTokenRepo, invitationRepo, emailRepo)
+		}
+	}()
+
+	port := "8089"
+	address := fmt.Sprintf("0.0.0.0:%s", port)
+	fmt.Printf("Backend server starting on %s\n", address)
+	if err := http.ListenAndServe(address, app); err != nil {
+		log.Fatalf("Could not start server: %s\n", err)
+	}
+}
+
+type repositories struct {
+	users         repository.UserRepository
+	refreshTokens repository.RefreshTokenRepository
+	emails        repository.UserEmailRepository
+	interludes    repository.InterludeRepository
+	infos         repository.InfoRepository
+	songs         repository.SongRepository
+	setlists      repository.SetlistRepository
+	invitations   repository.InvitationRepository
+	apiTokens     repository.APITokenRepository
+	identities    repository.UserIdentityRepository
+}
+
+// newApp câble les services et les handlers, puis enregistre les routes.
+func newApp(cfg config.Config, redisClient *redis.Client, repos repositories) *http.ServeMux {
 	rateLimiter := middleware.NewRateLimiter(
 		cfg.RateLimitEnabled,
 		redisClient,
 		middleware.ParseTrustedProxies(cfg.TrustedProxies),
 	)
 
-	emailRepo := &repository.PgUserEmailRepository{DB: dbPool}
-	emailService := newEmailService(cfg, service.EmailService{Users: userRepo, Emails: emailRepo, Redis: redisClient})
+	emailService := newEmailService(cfg, service.EmailService{Users: repos.users, Emails: repos.emails, Redis: redisClient})
 
 	userService := service.UserService{
-		UserRepo:         userRepo,
-		RefreshTokenRepo: refreshTokenRepo,
+		UserRepo:         repos.users,
+		RefreshTokenRepo: repos.refreshTokens,
 		JWTSecret:        cfg.JWTSecret,
 		Email:            emailService,
 	}
 	authService := service.AuthService{
-		UserRepo:         userRepo,
-		RefreshTokenRepo: refreshTokenRepo,
+		UserRepo:         repos.users,
+		RefreshTokenRepo: repos.refreshTokens,
 		JWTSecret:        cfg.JWTSecret,
 	}
 	userHandler := handler.UserHandler{UserService: userService, ClientIP: rateLimiter.ClientIP}
 	authHandler := handler.AuthHandler{AuthService: authService}
 	bandHandler := handler.BandHandler{UserService: userService}
 
-	interludeRepo := &repository.PgInterludeRepository{DB: dbPool}
-	interludeService := service.InterludeService{InterludeRepo: interludeRepo}
+	interludeService := service.InterludeService{InterludeRepo: repos.interludes}
 	interludeHandler := handler.InterludeHandler{InterludeService: interludeService}
 
-	infoRepo := &repository.PgInfoRepository{DB: dbPool}
-	infoHandler := handler.InfoHandler{InfoRepo: infoRepo, UserRepo: userRepo, Cache: redisClient, EmailEnabled: emailService != nil}
+	infoHandler := handler.InfoHandler{InfoRepo: repos.infos, UserRepo: repos.users, Cache: redisClient, EmailEnabled: emailService != nil}
 
-	songRepo := &repository.PgSongRepository{DB: dbPool}
-	songService := service.SongService{SongRepo: songRepo, Cache: redisClient}
+	songService := service.SongService{SongRepo: repos.songs, Cache: redisClient}
 	songHandler := handler.SongHandler{SongService: songService}
 
-	setlistRepo := &repository.PgSetlistRepository{DB: dbPool}
-	setlistService := service.SetlistService{SetlistRepo: setlistRepo, InterludeRepo: interludeRepo, SongRepo: songRepo, Cache: redisClient}
+	setlistService := service.SetlistService{SetlistRepo: repos.setlists, InterludeRepo: repos.interludes, SongRepo: repos.songs, Cache: redisClient}
 	setlistHandler := handler.SetlistHandler{SetlistService: setlistService}
 
-	invitationRepo := &repository.PgInvitationRepository{DB: dbPool}
-	invitationService := service.InvitationService{InvitationRepo: invitationRepo, UserRepo: userRepo}
+	invitationService := service.InvitationService{InvitationRepo: repos.invitations, UserRepo: repos.users}
 	invitationHandler := handler.InvitationHandler{InvitationService: invitationService}
 
-	apiTokenRepo := &repository.PgAPITokenRepository{DB: dbPool}
-	apiTokenService := service.APITokenService{APITokenRepo: apiTokenRepo}
+	apiTokenService := service.APITokenService{APITokenRepo: repos.apiTokens}
 	apiTokenHandler := handler.APITokenHandler{APITokenService: apiTokenService}
 
 	identityService := service.IdentityService{
 		Users:      userService,
-		Identities: &repository.PgUserIdentityRepository{DB: dbPool},
+		Identities: repos.identities,
 		Redis:      redisClient,
 	}
 	if cfg.GoogleEnabled() {
@@ -88,10 +127,10 @@ func main() {
 
 	patAuth := middleware.NewPATAuth(apiTokenService, rateLimiter)
 
-	mux := newRouter(routerDeps{
-		auth:         middleware.JWTAuth(cfg.JWTSecret, userRepo, patAuth),
-		authUserOnly: middleware.JWTAuthUserOnly(cfg.JWTSecret, userRepo, patAuth),
-		admin:        middleware.AdminOnly(userRepo),
+	return newRouter(routerDeps{
+		auth:         middleware.JWTAuth(cfg.JWTSecret, repos.users, patAuth),
+		authUserOnly: middleware.JWTAuthUserOnly(cfg.JWTSecret, repos.users, patAuth),
+		admin:        middleware.AdminOnly(repos.users),
 		rateLimiter:  rateLimiter,
 
 		userHandler:       userHandler,
@@ -108,33 +147,33 @@ func main() {
 		emailHandler:      handler.EmailHandler{EmailService: emailService, ClientIP: rateLimiter.ClientIP},
 		emailEnabled:      emailService != nil,
 	})
+}
 
-	go func() {
-		runCleanup := func() {
-			ctx := context.Background()
-			if err := refreshTokenRepo.CleanExpiredTokens(ctx); err != nil {
-				log.Printf("[cleanup] refresh tokens: %v", err)
-			}
-			if err := invitationRepo.CleanExpiredInvitations(ctx); err != nil {
-				log.Printf("[cleanup] invitations: %v", err)
-			}
-			if err := emailRepo.CleanExpired(ctx); err != nil {
-				log.Printf("[cleanup] confirmations d'email: %v", err)
-			}
-		}
-		runCleanup()
-		ticker := time.NewTicker(24 * time.Hour)
-		defer ticker.Stop()
-		for range ticker.C {
-			runCleanup()
-		}
-	}()
+// cleanExpired supprime ce qui a expiré. L'échec d'un nettoyage n'empêche pas les autres.
+func cleanExpired(
+	ctx context.Context,
+	refreshTokens interface{ CleanExpiredTokens(context.Context) error },
+	invitations interface{ CleanExpiredInvitations(context.Context) error },
+	emails interface{ CleanExpired(context.Context) error },
+) {
+	if err := refreshTokens.CleanExpiredTokens(ctx); err != nil {
+		log.Printf("[cleanup] refresh tokens: %v", err)
+	}
+	if err := invitations.CleanExpiredInvitations(ctx); err != nil {
+		log.Printf("[cleanup] invitations: %v", err)
+	}
+	if err := emails.CleanExpired(ctx); err != nil {
+		log.Printf("[cleanup] confirmations d'email: %v", err)
+	}
+}
 
-	port := "8089"
-	address := fmt.Sprintf("0.0.0.0:%s", port)
-	fmt.Printf("Backend server starting on %s\n", address)
-	if err := http.ListenAndServe(address, mux); err != nil {
-		log.Fatalf("Could not start server: %s\n", err)
+func smtpConfig(cfg config.Config) mailer.SMTPConfig {
+	return mailer.SMTPConfig{
+		Host:     cfg.SMTPHost,
+		Port:     cfg.SMTPPort,
+		Username: cfg.SMTPUsername,
+		Password: cfg.SMTPPassword,
+		From:     cfg.SMTPFrom,
 	}
 }
 
@@ -145,13 +184,7 @@ func newEmailService(cfg config.Config, base service.EmailService) *service.Emai
 		log.Println("[email] SMTP_HOST, SMTP_PORT, SMTP_USERNAME, SMTP_PASSWORD, SMTP_FROM ou ORIGIN absent : emails désactivés.")
 		return nil
 	}
-	sender, err := mailer.NewSMTPSender(mailer.SMTPConfig{
-		Host:     cfg.SMTPHost,
-		Port:     cfg.SMTPPort,
-		Username: cfg.SMTPUsername,
-		Password: cfg.SMTPPassword,
-		From:     cfg.SMTPFrom,
-	})
+	sender, err := mailer.NewSMTPSender(smtpConfig(cfg))
 	if err != nil {
 		log.Printf("[ERROR][email] %v : emails désactivés.", err)
 		return nil
@@ -266,6 +299,11 @@ func newRouter(d routerDeps) *http.ServeMux {
 	mux.Handle("POST /api/interlude", d.auth(interludesWrite, handler.Wrap(d.interludeHandler.CreateInterlude)))
 	mux.Handle("GET /api/interlude", d.auth(interludesRead, handler.Wrap(d.interludeHandler.GetInterludes)))
 	mux.Handle("PUT /api/interlude/{id}", d.auth(interludesWrite, handler.Wrap(d.interludeHandler.UpdateInterlude)))
+
+	// Ce que le backend a réellement activé : une configuration remplie peut être invalide.
+	mux.HandleFunc("GET /api/features", func(w http.ResponseWriter, _ *http.Request) {
+		handler.RespondOK(w, map[string]bool{"email": d.emailEnabled})
+	})
 
 	mux.HandleFunc("/api/health", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")

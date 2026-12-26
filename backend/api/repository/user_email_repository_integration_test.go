@@ -10,6 +10,10 @@ import (
 
 	"setlist/api/model"
 	"setlist/api/repository"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 type emailFixture struct {
@@ -228,6 +232,75 @@ func TestConfirmEmailConcurrent(t *testing.T) {
 			race(t, [2]string{prefix, prefix}, repository.ErrInvalidEmailToken)
 		}
 	})
+}
+
+// errorRecorder note les codes d'erreur renvoyés par PostgreSQL, qui sont aussi ceux qu'il
+// journalise.
+type errorRecorder struct {
+	mu    sync.Mutex
+	codes []string
+}
+
+func (r *errorRecorder) TraceQueryStart(ctx context.Context, _ *pgx.Conn, _ pgx.TraceQueryStartData) context.Context {
+	return ctx
+}
+
+func (r *errorRecorder) TraceQueryEnd(_ context.Context, _ *pgx.Conn, data pgx.TraceQueryEndData) {
+	var pgErr *pgconn.PgError
+	if errors.As(data.Err, &pgErr) {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		r.codes = append(r.codes, pgErr.Code)
+	}
+}
+
+// PostgreSQL écrit l'adresse dans son journal quand l'index unique refuse une ligne.
+func TestConfirmEmailNeverViolatesUniqueIndex(t *testing.T) {
+	f := newEmailFixture(t)
+	ctx := context.Background()
+	recorder := &errorRecorder{}
+	config := f.pool.Config()
+	config.ConnConfig.Tracer = recorder
+	traced, err := pgxpool.NewWithConfig(ctx, config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer traced.Close()
+	emails := &repository.PgUserEmailRepository{DB: traced}
+
+	owner, prefix := seedUser(t, f.pool)
+	other, otherPrefix := seedUser(t, f.pool)
+	email := prefix + "@exemple.test"
+	f.request(t, owner, email, prefix)
+	f.request(t, other, strings.ToUpper(email), otherPrefix)
+
+	// Les deux confirmations attendent le même verrou : aucune n'a encore cherché l'adresse.
+	lock, err := f.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Rollback(ctx)
+	if _, err := lock.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('user-email:' || $1::text, 0))`, email); err != nil {
+		t.Fatal(err)
+	}
+	results := make(chan error, 2)
+	for _, hash := range []string{prefix, otherPrefix} {
+		go func() {
+			_, err := emails.Confirm(ctx, hash)
+			results <- err
+		}()
+	}
+	f.waitForBlocked(t, 2)
+	if err := lock.Rollback(ctx); err != nil {
+		t.Fatal(err)
+	}
+	first, second := <-results, <-results
+	if (first == nil) == (second == nil) || !errors.Is(errors.Join(first, second), repository.ErrEmailTaken) {
+		t.Errorf("erreurs = %v, %v", first, second)
+	}
+	if len(recorder.codes) != 0 {
+		t.Errorf("PostgreSQL a refusé des requêtes: %v", recorder.codes)
+	}
 }
 
 // Un intrus a demandé la confirmation de son adresse avant que le membre change son mot

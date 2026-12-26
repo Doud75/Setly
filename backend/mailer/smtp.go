@@ -63,16 +63,37 @@ func NewSMTPSender(config SMTPConfig) (*SMTPSender, error) {
 }
 
 func (s *SMTPSender) Send(ctx context.Context, message Message) error {
-	// Un destinataire et un seul : rien ne doit pouvoir ajouter une ligne ou une adresse.
-	to, err := mail.ParseAddress(message.To)
-	if err != nil || to.Address != message.To || strings.ContainsAny(message.To, "\r\n") {
-		return fmt.Errorf("%w: destinataire invalide", ErrNotSent)
+	to, err := parseRecipient(message.To)
+	if err != nil {
+		return err
 	}
 	data, err := s.compose(to, message)
 	if err != nil {
 		return failure("composition", err)
 	}
+	return s.deliver(ctx, to, data)
+}
 
+func (s *SMTPSender) Rehearse(ctx context.Context, to string) error {
+	recipient, err := parseRecipient(to)
+	if err != nil {
+		return err
+	}
+	return s.deliver(ctx, recipient, nil)
+}
+
+// parseRecipient n'accepte qu'un destinataire : rien ne doit pouvoir ajouter une ligne ou
+// une adresse.
+func parseRecipient(address string) (*mail.Address, error) {
+	to, err := mail.ParseAddress(address)
+	if err != nil || to.Address != address || strings.ContainsAny(address, "\r\n") {
+		return nil, fmt.Errorf("%w: destinataire invalide", ErrNotSent)
+	}
+	return to, nil
+}
+
+// deliver remet le message au serveur. Sans contenu, elle abandonne juste avant.
+func (s *SMTPSender) deliver(ctx context.Context, to *mail.Address, data []byte) error {
 	ctx, cancel := context.WithTimeout(ctx, s.timeout)
 	defer cancel()
 
@@ -117,6 +138,11 @@ func (s *SMTPSender) Send(ctx context.Context, message Message) error {
 	}
 	if err := client.Rcpt(to.Address); err != nil {
 		return failure("destinataire", err)
+	}
+	if data == nil {
+		client.Reset()
+		client.Quit()
+		return nil
 	}
 	writer, err := client.Data()
 	if err != nil {

@@ -23,6 +23,8 @@
             : undefined
     );
 
+    let recoveryEmail = $derived(data.emailStatus?.email || data.emailStatus?.pending_email);
+
     // `?google=` reste dans l'URL : il ne décrit plus rien après une action sur la page.
     let googleStatus = $derived.by(() => {
         if (form?.googleUnlinked) return 'Votre compte Google est délié.';
@@ -47,9 +49,6 @@
         <p class="mt-1 text-sm text-slate-500 dark:text-slate-400">
             Vos autres appareils seront déconnectés. Vos tokens d'accès API seront révoqués : il faudra en
             créer de nouveaux.
-            {#if data.emailStatus?.pending_email}
-                La confirmation de votre adresse email sera annulée : il faudra la redemander.
-            {/if}
         </p>
         {#if linkedGoogle}
             <p class="mt-3 rounded-md bg-amber-50 p-3 text-sm break-words text-amber-800 dark:bg-amber-900/20 dark:text-amber-300">
@@ -58,6 +57,21 @@
                 <a href="#login-methods" class="font-semibold underline">déliez-le</a>{hasPassword
                     ? '.'
                     : ' dès que votre mot de passe est défini.'}
+            </p>
+        {/if}
+        {#if recoveryEmail}
+            <p class="mt-3 rounded-md bg-amber-50 p-3 text-sm break-words text-amber-800 dark:bg-amber-900/20 dark:text-amber-300">
+                {#if data.emailStatus?.email}
+                    L'adresse email <strong class="break-all">{data.emailStatus.email}</strong> restera liée à ce compte
+                    Setly après le changement.
+                {/if}
+                {#if data.emailStatus?.pending_email}
+                    La confirmation de l'adresse email
+                    <strong class="break-all">{data.emailStatus.pending_email}</strong> sera annulée : il faudra la
+                    redemander.
+                {/if}
+                Si une adresse affichée ici n'est pas à vous,
+                <a href="#email" class="font-semibold underline">retirez-la</a>.
             </p>
         {/if}
         <form

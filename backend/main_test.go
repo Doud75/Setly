@@ -3,11 +3,16 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -22,6 +27,7 @@ import (
 	"setlist/auth"
 	"setlist/auth/oauth"
 	"setlist/config"
+	"setlist/mailer"
 
 	"github.com/alicebob/miniredis/v2"
 	"github.com/redis/go-redis/v9"
@@ -99,6 +105,7 @@ var publicRoutes = map[string]bool{
 	"/api/auth/refresh":            true,
 	"/api/auth/logout":             true,
 	"/api/health":                  true,
+	"GET /api/features":            true,
 	"GET /api/invitations/{token}": true,
 
 	"POST /api/auth/google/start":           true,
@@ -333,5 +340,131 @@ func TestNewEmailService(t *testing.T) {
 		if logs.Len() == 0 || strings.Contains(logs.String(), "secret-smtp") || strings.Contains(logs.String(), "identifiant-smtp") {
 			t.Errorf("%s: journal = %q", name, logs.String())
 		}
+	}
+}
+
+func TestSMTPConfig(t *testing.T) {
+	got := smtpConfig(config.Config{SMTPHost: "h", SMTPPort: "p", SMTPUsername: "identifiant", SMTPPassword: "secret", SMTPFrom: "f"})
+	if want := (mailer.SMTPConfig{Host: "h", Port: "p", Username: "identifiant", Password: "secret", From: "f"}); got != want {
+		t.Errorf("configuration = %+v, attendu %+v", got, want)
+	}
+}
+
+type appFixture struct {
+	*http.ServeMux
+	redis    *miniredis.Miniredis
+	users    *mocks.MockUserRepository
+	sessions *mocks.MockRefreshTokenRepository
+	emails   *mocks.MockUserEmailRepository
+}
+
+// newAppFixture câble la vraie application. Le port 1 n'écoute pas : aucun email ne part.
+func newAppFixture(t *testing.T, smtpPort string) appFixture {
+	t.Helper()
+	mr := miniredis.RunT(t)
+	client := redis.NewClient(&redis.Options{Addr: mr.Addr()})
+	t.Cleanup(func() { client.Close() })
+	ctrl := gomock.NewController(t)
+	f := appFixture{
+		redis: mr, users: mocks.NewMockUserRepository(ctrl),
+		sessions: mocks.NewMockRefreshTokenRepository(ctrl), emails: mocks.NewMockUserEmailRepository(ctrl),
+	}
+	f.ServeMux = newApp(config.Config{
+		JWTSecret: "secret", TrustedProxies: "10.0.0.0/8",
+		SMTPHost: "127.0.0.1", SMTPPort: smtpPort, SMTPUsername: "u", SMTPPassword: "p", SMTPFrom: "setly@exemple.test",
+		PublicURL: "https://setly.test",
+	}, client, repositories{users: f.users, refreshTokens: f.sessions, emails: f.emails})
+	return f
+}
+
+func (f appFixture) send(method, path, body, token string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	req.RemoteAddr = "10.0.0.1:1234"
+	req.Header.Set("X-Forwarded-For", "203.0.113.9")
+	req.Header.Set("Authorization", "Bearer "+token)
+	rec := httptest.NewRecorder()
+	f.ServeHTTP(rec, req)
+	return rec
+}
+
+func ipCounter(ip string) string {
+	return fmt.Sprintf("email:sends:ip:%x", sha256.Sum256([]byte(ip)))
+}
+
+func TestApp_SignupRequestsEmailConfirmation(t *testing.T) {
+	f := newAppFixture(t, "1")
+	f.users.EXPECT().CreateUser(gomock.Any(), "zoe", gomock.Any()).Return(model.User{ID: 7, Username: "zoe"}, nil)
+	f.sessions.EXPECT().CreateUserSession(gomock.Any(), 7, gomock.Any(), gomock.Any()).Return(nil)
+	saved := make(chan string, 1)
+	f.emails.EXPECT().SavePending(gomock.Any(), 7, gomock.Any(), gomock.Any()).
+		DoAndReturn(func(_ context.Context, _ int, pending model.EmailConfirmation, _ time.Time) error {
+			saved <- pending.Email
+			return errors.New("arrêt avant l'envoi")
+		})
+
+	if rec := f.send("POST", "/api/auth/signup", `{"username":"zoe","password":"Password123!","email":"zoe@exemple.test"}`, ""); rec.Code != http.StatusCreated {
+		t.Fatalf("statut %d: %s", rec.Code, rec.Body)
+	}
+	select {
+	case email := <-saved:
+		if email != "zoe@exemple.test" {
+			t.Errorf("email = %q", email)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("l'email de l'inscription est perdu")
+	}
+	if count, err := f.redis.Get(ipCounter("203.0.113.9")); err != nil || count != "1" {
+		t.Errorf("envois de l'IP du client = %q, %v ; clés %v", count, err, f.redis.Keys())
+	}
+}
+
+func TestApp_EmailRequestIsLimitedByClientIP(t *testing.T) {
+	f := newAppFixture(t, "1")
+	f.users.EXPECT().GetPasswordChangedAt(gomock.Any(), 7).Return(nil, nil).AnyTimes()
+	f.users.EXPECT().FindUserByID(gomock.Any(), 7).Return(model.User{ID: 7, Username: "zoe"}, nil).AnyTimes()
+	token, err := auth.GenerateJWT("secret", 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.redis.Set(ipCounter("203.0.113.9"), "20")
+	if rec := f.send("PUT", "/api/user/email", `{"email":"zoe@exemple.test"}`, token); rec.Code != http.StatusTooManyRequests {
+		t.Errorf("statut %d: %s", rec.Code, rec.Body)
+	}
+}
+
+func TestApp_FeaturesFollowRealConfiguration(t *testing.T) {
+	log.SetOutput(io.Discard)
+	defer log.SetOutput(os.Stderr)
+	for port, want := range map[string]string{"587": `{"email":true}`, "invalide": `{"email":false}`} {
+		f := newAppFixture(t, port)
+		if rec := f.send("GET", "/api/features", "", ""); rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != want {
+			t.Errorf("port %s: %d %s, attendu %s", port, rec.Code, rec.Body, want)
+		}
+		if rec := f.send("POST", "/api/auth/email/confirm", "x", ""); (rec.Code == http.StatusNotFound) != (port == "invalide") {
+			t.Errorf("port %s: confirmation, statut %d", port, rec.Code)
+		}
+	}
+}
+
+type fakeCleaner struct {
+	name string
+	done *[]string
+}
+
+func (c fakeCleaner) clean() error {
+	*c.done = append(*c.done, c.name)
+	return errors.New("panne") // ne doit pas arrêter les suivants
+}
+func (c fakeCleaner) CleanExpiredTokens(context.Context) error      { return c.clean() }
+func (c fakeCleaner) CleanExpiredInvitations(context.Context) error { return c.clean() }
+func (c fakeCleaner) CleanExpired(context.Context) error            { return c.clean() }
+
+func TestCleanExpired(t *testing.T) {
+	log.SetOutput(io.Discard)
+	defer log.SetOutput(os.Stderr)
+	var done []string
+	cleanExpired(context.Background(), fakeCleaner{"sessions", &done}, fakeCleaner{"invitations", &done}, fakeCleaner{"emails", &done})
+	if want := []string{"sessions", "invitations", "emails"}; !slices.Equal(done, want) {
+		t.Errorf("nettoyages = %v, attendu %v", done, want)
 	}
 }
