@@ -35,6 +35,7 @@ func TestMapSetlistError(t *testing.T) {
 		{"item not found -> 404", service.ErrItemNotFound, http.StatusNotFound, apierror.ErrNotFound},
 		{"invalid item type -> 400", service.ErrInvalidItemType, http.StatusBadRequest, apierror.ErrInvalidRequest},
 		{"name required -> 400", service.ErrSetlistNameRequired, http.StatusBadRequest, apierror.ErrValidationFailed},
+		{"too long -> 400", &service.ValidationError{Msg: "trop long"}, http.StatusBadRequest, apierror.ErrValidationFailed},
 		{"invalid color -> 400", service.ErrInvalidColor, http.StatusBadRequest, apierror.ErrValidationFailed},
 		{"unexpected error -> 500", errors.New("db down"), http.StatusInternalServerError, apierror.ErrInternal},
 	}
@@ -55,6 +56,7 @@ func TestMapInterludeError(t *testing.T) {
 	}{
 		{"interlude not found -> 404", service.ErrInterludeNotFound, http.StatusNotFound, apierror.ErrNotFound},
 		{"title required -> 400", service.ErrInterludeTitleRequired, http.StatusBadRequest, apierror.ErrValidationFailed},
+		{"too long -> 400", &service.ValidationError{Msg: "trop long"}, http.StatusBadRequest, apierror.ErrValidationFailed},
 		{"unexpected error -> 500", errors.New("db down"), http.StatusInternalServerError, apierror.ErrInternal},
 	}
 
@@ -101,7 +103,8 @@ func TestMapBandError(t *testing.T) {
 		{"invalid role -> 400", service.ErrInvalidRole, http.StatusBadRequest, apierror.ErrValidationFailed},
 		{"not a member -> 400", service.ErrNotBandMember, http.StatusBadRequest, apierror.ErrInvalidRequest},
 		{"band name required -> 400", service.ErrBandNameRequired, http.StatusBadRequest, apierror.ErrValidationFailed},
-		{"password required -> 400", service.ErrUserPasswordRequired, http.StatusBadRequest, apierror.ErrValidationFailed},
+		{"password required -> 400", service.ErrUserPasswordRequired, http.StatusBadRequest, apierror.ErrPasswordRequired},
+		{"too long -> 400", &service.ValidationError{Msg: "trop long"}, http.StatusBadRequest, apierror.ErrValidationFailed},
 		{"band not found -> 404", service.ErrBandNotFoundOrNotMember, http.StatusNotFound, apierror.ErrNotFound},
 		{"validation error -> 400", &service.ValidationError{Msg: "le nom d'utilisateur est requis"}, http.StatusBadRequest, apierror.ErrValidationFailed},
 		{"unexpected error -> 500", errors.New("db down"), http.StatusInternalServerError, apierror.ErrInternal},

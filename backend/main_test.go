@@ -62,6 +62,10 @@ var protectedRoutes = map[string]routePolicy{
 	"GET /api/user/api-tokens":         {userOnly, false, "", true},
 	"DELETE /api/user/api-tokens/{id}": {userOnly, false, "", true},
 
+	"GET /api/user/invitations":              {userOnly, false, "", true},
+	"POST /api/user/invitations/{id}/accept": {userOnly, false, "", true},
+	"DELETE /api/user/invitations/{id}":      {userOnly, false, "", true},
+
 	"GET /api/user/identities":               {userOnly, false, "", true},
 	"POST /api/user/identities/google/start": {userOnly, false, "", true},
 	"POST /api/user/identities/google":       {userOnly, false, "", true},
@@ -86,6 +90,9 @@ var protectedRoutes = map[string]routePolicy{
 	"DELETE /api/bands/{bandId}/members/me":         {userOnly, false, "", true},
 	"POST /api/bands/{bandId}/invitations":          {band, true, "", true},
 	"POST /api/invitations/{token}/accept":          {userOnly, false, "", true},
+
+	"GET /api/bands/{bandId}/member-invitations":         {band, true, "", true},
+	"DELETE /api/bands/{bandId}/member-invitations/{id}": {band, true, "", true},
 
 	"POST /api/setlist":                 {band, false, model.ScopeSetlistsWrite, false},
 	"GET /api/setlist":                  {band, false, model.ScopeSetlistsRead, false},
@@ -211,7 +218,7 @@ func TestRouter_CurrentSessionPolicy(t *testing.T) {
 	for route, policy := range protectedRoutes {
 		method, path, _ := strings.Cut(route, " ")
 		send := func(token string) *httptest.ResponseRecorder {
-			req := httptest.NewRequest(method, path, nil)
+			req := httptest.NewRequest(method, strings.ReplaceAll(path, "{bandId}", "1"), nil)
 			req.Header.Set("Authorization", "Bearer "+token)
 			req.Header.Set("X-Band-ID", "1")
 			rec := httptest.NewRecorder()
@@ -341,6 +348,40 @@ func TestRouter_OptionalPublicRoutesAreRateLimited(t *testing.T) {
 	}
 }
 
+// Ouvrir la page de connexion demande un challenge : plusieurs personnes derrière la même IP
+// doivent encore pouvoir se connecter.
+func TestRouter_PasskeyBeginDoesNotUseUpLogins(t *testing.T) {
+	client := redis.NewClient(&redis.Options{Addr: miniredis.RunT(t).Addr()})
+	defer client.Close()
+	relyingParty, err := service.NewRelyingParty("setly.test", "https://setly.test", "Setly")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pass := func(_ middleware.PATAccess, next http.Handler) http.Handler { return next }
+	mux := newRouter(routerDeps{
+		auth:           pass,
+		authUserOnly:   pass,
+		admin:          func(next http.Handler) http.Handler { return next },
+		rateLimiter:    middleware.NewRateLimiter(true, client, nil),
+		passkeyHandler: handler.PasskeyHandler{PasskeyService: &service.PasskeyService{RelyingParty: relyingParty, Redis: client}},
+		passkeyEnabled: true,
+	})
+	send := func(path string) int {
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, path, strings.NewReader("{}")))
+		return rec.Code
+	}
+	for range 6 {
+		send("/api/auth/passkey/begin")
+	}
+	if code := send("/api/auth/passkey/begin"); code != http.StatusTooManyRequests {
+		t.Errorf("begin sans limite: statut %d", code)
+	}
+	if code := send("/api/auth/passkey/finish"); code != http.StatusUnauthorized {
+		t.Errorf("connexion après des ouvertures de page: statut %d, attendu 401", code)
+	}
+}
+
 func TestNewEmailService(t *testing.T) {
 	complete := config.Config{
 		SMTPHost: "smtp.exemple.test", SMTPPort: "587", SMTPUsername: "identifiant-smtp", SMTPPassword: "secret-smtp",
@@ -413,11 +454,12 @@ func TestSMTPConfig(t *testing.T) {
 
 type appFixture struct {
 	*http.ServeMux
-	redis    *miniredis.Miniredis
-	users    *mocks.MockUserRepository
-	sessions *mocks.MockRefreshTokenRepository
-	emails   *mocks.MockUserEmailRepository
-	passkeys *mocks.MockUserPasskeyRepository
+	redis             *miniredis.Miniredis
+	users             *mocks.MockUserRepository
+	sessions          *mocks.MockRefreshTokenRepository
+	emails            *mocks.MockUserEmailRepository
+	memberInvitations *mocks.MockMemberInvitationRepository
+	passkeys          *mocks.MockUserPasskeyRepository
 }
 
 // newAppFixture câble la vraie application. Le port 1 n'écoute pas : aucun email ne part.
@@ -430,7 +472,8 @@ func newAppFixture(t *testing.T, smtpPort string, configure ...func(*config.Conf
 	f := appFixture{
 		redis: mr, users: mocks.NewMockUserRepository(ctrl),
 		sessions: mocks.NewMockRefreshTokenRepository(ctrl), emails: mocks.NewMockUserEmailRepository(ctrl),
-		passkeys: mocks.NewMockUserPasskeyRepository(ctrl),
+		memberInvitations: mocks.NewMockMemberInvitationRepository(ctrl),
+		passkeys:          mocks.NewMockUserPasskeyRepository(ctrl),
 	}
 	cfg := config.Config{
 		JWTSecret: "secret", TrustedProxies: "10.0.0.0/8",
@@ -441,7 +484,7 @@ func newAppFixture(t *testing.T, smtpPort string, configure ...func(*config.Conf
 	for _, c := range configure {
 		c(&cfg)
 	}
-	f.ServeMux = newApp(cfg, client, repositories{users: f.users, refreshTokens: f.sessions, emails: f.emails, passkeys: f.passkeys})
+	f.ServeMux = newApp(cfg, client, repositories{users: f.users, refreshTokens: f.sessions, emails: f.emails, passkeys: f.passkeys, memberInvitations: f.memberInvitations})
 	return f
 }
 
@@ -496,6 +539,28 @@ func TestApp_EmailRequestIsLimitedByClientIP(t *testing.T) {
 	}
 	f.redis.Set(ipCounter("203.0.113.9"), "20")
 	if rec := f.send("PUT", "/api/user/email", `{"email":"zoe@exemple.test"}`, token); rec.Code != http.StatusTooManyRequests {
+		t.Errorf("statut %d: %s", rec.Code, rec.Body)
+	}
+}
+
+func TestApp_InvitingExistingAccountCreatesInvitation(t *testing.T) {
+	f := newAppFixture(t, "1")
+	f.users.EXPECT().GetPasswordChangedAt(gomock.Any(), 7).Return(nil, nil)
+	f.users.EXPECT().IsUserInBand(gomock.Any(), 7, 1).Return(true, nil)
+	f.users.EXPECT().GetUserRoleInBand(gomock.Any(), 7, 1).Return("admin", nil)
+	f.users.EXPECT().FindUserByUsername(gomock.Any(), "zoe").Return(model.User{ID: 9, Username: "zoe"}, nil)
+	f.users.EXPECT().IsUserInBand(gomock.Any(), 9, 1).Return(false, nil)
+	f.memberInvitations.EXPECT().Create(gomock.Any(), 1, 9, 7).Return(nil)
+	token, err := auth.GenerateJWT("secret", 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest("POST", "/api/bands/1/members", strings.NewReader(`{"username":"zoe"}`))
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("X-Band-ID", "1")
+	rec := httptest.NewRecorder()
+	f.ServeHTTP(rec, req)
+	if rec.Code != http.StatusCreated {
 		t.Errorf("statut %d: %s", rec.Code, rec.Body)
 	}
 }

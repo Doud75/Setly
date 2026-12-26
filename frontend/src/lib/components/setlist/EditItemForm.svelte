@@ -56,9 +56,9 @@
     >
         <input type="hidden" name="interludeId" value={item.interlude_id} />
         <input type="hidden" name="itemId" value={item.id} />
-        <Input label="Titre" id="title" name="title" bind:value={modalTitle} required />
+        <Input label="Titre" id="title" name="title" bind:value={modalTitle} maxlength={255} required />
         <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <Input label="Intervenant" id="speaker" name="speaker" bind:value={modalSpeaker} />
+            <Input label="Intervenant" id="speaker" name="speaker" bind:value={modalSpeaker} maxlength={100} />
             <div>
                 <label class="block text-sm font-medium leading-6 text-slate-900 dark:text-slate-200">
                     Durée

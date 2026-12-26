@@ -22,7 +22,7 @@
 					isLoading = false;
 				};
 		}}>
-            <Input label="Nom de la setlist" id="name" name="name" placeholder="ex : Tournée été 2024" required />
+            <Input label="Nom de la setlist" id="name" name="name" placeholder="ex : Tournée été 2024" maxlength={255} required />
 
             <div>
                 <label for="color" class="block text-sm font-medium leading-6 text-slate-900 dark:text-slate-200">

@@ -9,7 +9,7 @@
     import EditItemForm from '$lib/components/setlist/EditItemForm.svelte';
     import type {SetlistItem as SetlistItemType} from '$lib/types';
     import DuplicateSetlistForm from '$lib/components/setlist/DuplicateSetlistForm.svelte';
-    import {beforeNavigate, invalidateAll} from "$app/navigation";
+    import {invalidateAll} from "$app/navigation";
     import ActionDropdown from '$lib/components/ui/ActionDropdown.svelte';
     import DeleteSetlistForm from "$lib/components/setlist/DeleteSetlistForm.svelte";
     import { modalStore } from '$lib/stores/modalStore';
@@ -18,10 +18,6 @@
     let {data, form}: { data: PageData; form: ActionData } = $props();
     const setlistId = $page.params.id;
     let items = $derived(data.setlistDetails.items);
-
-    beforeNavigate(() => {
-        modalStore.close();
-    });
 
     $effect(() => {
         if (form?.toggledArchive) {

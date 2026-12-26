@@ -87,7 +87,7 @@ En pratique : si tu écris un handler, retourne une `apierror` plutôt que d'app
 Deux middlewares d'authentification, selon ce dont la route a besoin. Tous deux acceptent un JWT de session ou un [token d'accès personnel](#tokens-daccès-personnels) :
 
 - **`JWTAuthUserOnly`** — valide le token et identifie l'utilisateur. Suffisant pour les routes qui ne dépendent d'aucun groupe (profil, liste des groupes de l'utilisateur…).
-- **`JWTAuth`** — valide le token **et** exige un en-tête `X-Band-ID`. Le middleware vérifie que l'utilisateur appartient bien à ce groupe, puis attache l'appartenance et le rôle au contexte de la requête.
+- **`JWTAuth`** — valide le token **et** exige un en-tête `X-Band-ID`. Le middleware vérifie que l'utilisateur appartient bien à ce groupe, puis attache l'appartenance et le rôle au contexte de la requête. Si l'URL contient `{bandId}`, il doit être identique à `X-Band-ID`, sinon la réponse est `400`.
 - **`AdminOnly`** — s'empile par-dessus `JWTAuth` pour les actions réservées aux administrateurs du groupe.
 
 > ⚠️ **Règle de sécurité à ne pas enfreindre.** L'identifiant du groupe doit toujours être lu **depuis le contexte de la requête**, jamais depuis le corps ou les paramètres d'URL. Lire un `band_id` fourni par le client permettrait à un utilisateur d'accéder aux données d'un groupe auquel il n'appartient pas. C'est le principal vecteur de fuite dans une application multi-tenant comme celle-ci.
@@ -151,7 +151,7 @@ Règles à préserver :
 - **Toute connexion refusée reçoit la même erreur**, `PASSKEY_LOGIN_FAILED`. Ni challenge, ni réponse, ni `credential_id` dans les journaux ; l'insertion passe par `ON CONFLICT`, car PostgreSQL journalise la valeur quand un index refuse une ligne.
 - **Ajouter ou supprimer exige le mot de passe actuel**, si le compte en a un. Au plus 10 passkeys par compte, comptées sous le verrou du compte.
 - **Un moyen de connexion désactivé ne compte pas** quand on retire un autre moyen : Google et passkeys sont comptés seulement s'ils sont activés.
-- **Une seule demande WebAuthn à la fois** (`$lib/passkey.ts`) : le bouton remplace les suggestions du champ, en réutilisant leur challenge. L'ouverture de la page de connexion compte pour une requête dans la limite par IP.
+- **Une seule demande WebAuthn à la fois** (`$lib/passkey.ts`) : le bouton remplace les suggestions du champ, en réutilisant leur challenge. L'ouverture de la page de connexion demande un challenge : cette route a sa propre limite par IP (`LimitRequests`), pour ne pas bloquer les connexions d'un groupe sur le même réseau.
 - **Une seule proposition à la fois** dans l'application (`AccountPrompt.svelte`) : celle d'une passkey, faite une fois par appareil après une connexion par mot de passe, passe avant celle de l'email.
 
 ### Email de récupération
@@ -219,6 +219,16 @@ Un utilisateur peut appartenir à **plusieurs groupes**. Le groupe courant est m
 - Le middleware backend revalide l'appartenance à chaque requête — le cookie n'est jamais une source de confiance à lui seul.
 
 C'est la dimension la plus facile à casser accidentellement : toute nouvelle requête de données doit être filtrée par le groupe issu du contexte. Les tests E2E `make test-cross-band` et `make test-multi-group` existent précisément pour attraper ces régressions.
+
+### Rejoindre un groupe
+
+Personne n'entre dans un groupe sans son accord. Il y a trois façons d'y entrer :
+
+- **Un lien d'invitation** (`band_invitations`, page `/join/[token]`), valable 3 jours et utilisable par plusieurs personnes.
+- **Une invitation nominative** (`band_member_invitations`), créée quand un admin invite un compte existant par son nom. Elle n'expire pas, et seul son destinataire peut l'accepter ou la refuser, depuis `/dashboard`. Une invitation inexistante et celle d'un autre compte donnent la même réponse `404`.
+- **Un compte créé par un admin** avec un mot de passe temporaire : il est ajouté directement. Seule l'API le permet ; dans l'interface, un nom inconnu renvoie vers le lien d'invitation.
+
+Une invitation en attente ne donne aucun droit, car seule la table `band_users` fait foi. Les opérations qui touchent aux deux tables verrouillent d'abord la ligne du compte (`lockUser`), pour qu'un membre n'ait jamais d'invitation en attente dans son propre groupe, et que le premier groupe rejoint devienne toujours le groupe par défaut.
 
 ## Persistance
 

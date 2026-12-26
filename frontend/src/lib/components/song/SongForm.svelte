@@ -62,7 +62,7 @@
     {#if hiddenFrom}
         <input type="hidden" name="from" value={hiddenFrom} />
     {/if}
-    <Input label="Titre de la chanson" id="title" name="title" bind:value={formData.title} required />
+    <Input label="Titre de la chanson" id="title" name="title" bind:value={formData.title} maxlength={255} required />
 
     <div class="grid grid-cols-1 gap-6 sm:grid-cols-2">
         <Input
@@ -71,6 +71,7 @@
                 name="album_name"
                 placeholder="ex : Abbey Road"
                 bind:value={formData.album_name}
+                maxlength={255}
         />
         <Input
                 label="Tonalité (optionnelle)"
@@ -78,6 +79,7 @@
                 name="song_key"
                 placeholder="ex : Lam"
                 bind:value={formData.song_key}
+                maxlength={10}
         />
     </div>
 

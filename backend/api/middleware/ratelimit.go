@@ -171,6 +171,22 @@ func (rl *RateLimiter) apiTokenRateExceeded(ctx context.Context, tokenID int) (r
 	return rl.rateExceeded(ctx, fmt.Sprintf("ratelimit:pat:%d", tokenID))
 }
 
+// LimitRequests applique la seule fenêtre de débit, comptée à part sous name. Pour une route
+// qui n'authentifie personne : ses requêtes ne réduisent pas les essais de connexion des
+// autres personnes derrière la même IP.
+func (rl *RateLimiter) LimitRequests(name string, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if rl.enabled && rl.client != nil {
+			key := "ratelimit:rate:" + name + ":" + getIP(r, rl.trustedProxies)
+			if retryAfter, exceeded := rl.rateExceeded(r.Context(), key); exceeded {
+				writeRateExceeded(w, retryAfter)
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
 // LimitMiddleware applique la limitation de débit et la protection brute-force.
 func (rl *RateLimiter) LimitMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

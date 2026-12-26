@@ -75,6 +75,38 @@ test.describe('Leave Band', () => {
         await memberPage.context().close();
     });
 
+    // ── Groupe non actif : seul le groupe choisi est quitté (#155) ───────
+    test('leaving a non-active band keeps the active one', async ({ page, browser }) => {
+        const ts = Date.now();
+        const leftBand = `Quitte ${ts}`;
+        const activeBand = `Actif ${ts}`;
+
+        await signupAndCreateBand(page, `admin_two_${ts}`, leftBand);
+        const joinUrl = await generateInviteLink(page);
+
+        const memberPage = await signupInNewContext(browser, `member_two_${ts}`);
+        await memberPage.goto(joinUrl);
+        await memberPage.getByRole('button', { name: 'Rejoindre le groupe' }).click();
+        await memberPage.waitForURL('/');
+
+        // Le groupe créé en dernier devient le groupe actif.
+        await memberPage.goto('/dashboard');
+        await memberPage.getByRole('button', { name: 'Créer un groupe' }).click();
+        await memberPage.locator('#band-name').fill(activeBand);
+        await memberPage.getByRole('button', { name: 'Créer le groupe', exact: true }).click();
+        await memberPage.waitForURL('/');
+
+        await memberPage.goto('/dashboard');
+        await memberPage.getByRole('button', { name: `Quitter ${leftBand}` }).click({ force: true });
+        await memberPage.getByRole('button', { name: 'Quitter le groupe' }).click();
+
+        await expect(memberPage.getByText('Vous avez quitté le groupe')).toBeVisible();
+        await expect(memberPage.getByRole('heading', { name: leftBand, level: 2 })).toBeHidden();
+        await expect(memberPage.getByRole('heading', { name: activeBand, level: 2 })).toBeVisible();
+
+        await memberPage.context().close();
+    });
+
     // ── Cas 2 : Seul admin → bloqué avec message 409 ────────────────────
     test('last admin cannot leave and sees an error message', async ({ page }) => {
         const ts = Date.now();

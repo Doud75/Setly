@@ -60,6 +60,15 @@ func normalizeEnergy(energy *string) (*string, error) {
 }
 
 func (s SongService) buildSong(bandID int, payload CreateSongPayload) (model.Song, error) {
+	if err := validateRequired("Le titre de la chanson", payload.Title, maxTitleLength, ErrSongTitleRequired); err != nil {
+		return model.Song{}, err
+	}
+	if err := validateOptionalMaxLength("Le nom de l'album", payload.AlbumName, maxAlbumLength); err != nil {
+		return model.Song{}, err
+	}
+	if err := validateOptionalMaxLength("La tonalité", payload.SongKey, maxSongKeyLength); err != nil {
+		return model.Song{}, err
+	}
 	energy, err := normalizeEnergy(payload.Energy)
 	if err != nil {
 		return model.Song{}, err
@@ -85,10 +94,6 @@ func (s SongService) buildSong(bandID int, payload CreateSongPayload) (model.Son
 }
 
 func (s SongService) Create(ctx context.Context, payload CreateSongPayload, bandID int) (model.Song, error) {
-	if payload.Title == "" {
-		return model.Song{}, ErrSongTitleRequired
-	}
-
 	song, err := s.buildSong(bandID, payload)
 	if err != nil {
 		return model.Song{}, err
@@ -135,10 +140,6 @@ func (s SongService) GetByID(ctx context.Context, id int, bandID int) (model.Son
 }
 
 func (s SongService) Update(ctx context.Context, id int, bandID int, payload UpdateSongPayload) (model.Song, error) {
-	if payload.Title == "" {
-		return model.Song{}, ErrSongTitleRequired
-	}
-
 	song, err := s.buildSong(bandID, payload)
 	if err != nil {
 		return model.Song{}, err

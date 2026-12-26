@@ -30,9 +30,16 @@ type InterludeService struct {
 	InterludeRepo repository.InterludeRepository
 }
 
+func validateInterlude(title string, speaker *string) error {
+	if err := validateRequired("Le titre de l'interlude", title, maxTitleLength, ErrInterludeTitleRequired); err != nil {
+		return err
+	}
+	return validateOptionalMaxLength("Le nom de l'intervenant", speaker, maxSpeakerLength)
+}
+
 func (s InterludeService) Create(ctx context.Context, payload CreateInterludePayload, bandID int) (model.Interlude, error) {
-	if payload.Title == "" {
-		return model.Interlude{}, ErrInterludeTitleRequired
+	if err := validateInterlude(payload.Title, payload.Speaker); err != nil {
+		return model.Interlude{}, err
 	}
 
 	interlude := model.Interlude{
@@ -56,11 +63,10 @@ func (s InterludeService) Update(ctx context.Context, id int, bandID int, payloa
 		return model.Interlude{}, mapNotFound(err, ErrInterludeNotFound)
 	}
 
-	if payload.Title != "" {
-		interlude.Title = payload.Title
-	} else {
-		return model.Interlude{}, ErrInterludeTitleRequired
+	if err := validateInterlude(payload.Title, payload.Speaker); err != nil {
+		return model.Interlude{}, err
 	}
+	interlude.Title = payload.Title
 
 	if payload.Speaker != nil {
 		interlude.Speaker = payload.Speaker

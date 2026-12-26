@@ -1,6 +1,6 @@
 # Collection Postman — API Setly
 
-`setly.postman_collection.json` couvre les **59 routes** exposées par `backend/main.go`
+`setly.postman_collection.json` couvre les **64 routes** exposées par `backend/main.go`
 (collection Postman v2.1, importable aussi dans Insomnia, Bruno ou Hoppscotch).
 
 ## Importer
@@ -22,8 +22,7 @@ Aucun fichier d'environnement n'est nécessaire : les variables vivent dans la c
    Sur une base vierge, lancer **Auth → Inscription** à la place.
 4. Les dossiers se parcourent de haut en bas : chaque requête de création enregistre l'id
    qu'elle retourne (`songId`, `setlistId`, `itemId`, `interludeId`, `inviteToken`,
-   `apiTokenId`, `passkeyId`), donc la
-   requête suivante trouve toujours une ressource à manipuler.
+   `apiTokenId`, `memberInvitationId`, `passkeyId`), donc la requête suivante trouve toujours une ressource à manipuler.
 
 ## Ne rien commiter de sensible
 

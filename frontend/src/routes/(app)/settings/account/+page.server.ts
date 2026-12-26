@@ -232,7 +232,7 @@ export const actions = requireCurrentSession({
         return (
             failure ?? {
                 passkeyMessage:
-                    'La passkey est supprimée de Setly. Vous pouvez aussi la retirer de votre appareil, dans ses réglages de mots de passe.'
+                    'La passkey est supprimée de Setly. Les appareils déjà connectés le restent. Vous pouvez aussi la retirer de votre appareil, dans ses réglages de mots de passe.'
             }
         );
     },

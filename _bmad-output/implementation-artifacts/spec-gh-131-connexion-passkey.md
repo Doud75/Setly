@@ -2,10 +2,10 @@
 title: 'Connexion par passkey (Face ID, Touch ID, empreinte)'
 type: 'feature'
 created: '2026-12-26'
-status: 'in-review'
+status: 'done'
 baseline_revision: 'e632a36209efbcdffc875c2c7e304354f1b4041f'
 review_loop_iteration: 0
-followup_review_recommended: true
+followup_review_recommended: false
 context: ['{project-root}/CLAUDE.md']
 warnings: ['Branche partie de celle de #152, qui contient #144 et #147 : à fusionner après elles.']
 deferred: []
@@ -131,6 +131,13 @@ Les passkeys sont synchronisées par iCloud Keychain et le gestionnaire de mots 
 
 ## Review Triage Log
 
+Relecture de sécurité du 2026-12-26, par l'agent principal (le code venait d'un autre agent) :
+
+- Corrigé : ouvrir la page de connexion consommait la limite par IP partagée avec le mot de passe. `/api/auth/passkey/begin` a maintenant sa propre fenêtre (`LimitRequests`).
+- Corrigé : le message de suppression précise que les appareils déjà connectés le restent.
+- Reporté à #154 : un compte sans mot de passe ajoute une passkey avec sa seule session, comme pour l'email de récupération.
+- Vérifié sans problème : challenge, origine, domaine, UV, user handle, compteur, dernier moyen de connexion, requêtes intersites, cadres tiers, journaux, cache du service worker.
+
 ## Verification
 
 - `cd backend && go build ./... && go vet ./... && go test ./...` -- expected: aucune erreur
@@ -138,6 +145,4 @@ Les passkeys sont synchronisées par iCloud Keychain et le gestionnaire de mots 
 
 ## Auto Run Result
 
-Statut : `in-review`. Code et tests écrits. **Relecture de sécurité indépendante à faire avant toute fusion.** Tests Go, 378 tests Vitest, svelte-check, build et ESLint passent. 27 règles de sécurité cassées une par une : 26 détectées ; la dernière (usage du challenge) est doublée par le contrôle du compte. SQL, migration et Playwright laissés à la CI. Aucun appareil réel testé.
-
-À examiner pendant la relecture : l'ouverture de la page de connexion consomme une requête de la limite par IP partagée avec la connexion par mot de passe.
+Statut : `done`. Tests Go, 450 tests Vitest, svelte-check et ESLint passent après intégration de `main`. SQL, migration et Playwright laissés à la CI. Aucun appareil réel testé.

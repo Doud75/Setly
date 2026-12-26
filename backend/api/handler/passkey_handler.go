@@ -40,8 +40,7 @@ func mapPasskeyError(err error, operation string) error {
 	}
 }
 
-// BeginLogin répond 201 et non 200 : le limiteur de débit efface les échecs de connexion de
-// l'IP sur un 200, et cette route n'authentifie personne.
+// BeginLogin ne demande rien : la page de connexion l'appelle dès son ouverture.
 func (h PasskeyHandler) BeginLogin(w http.ResponseWriter, r *http.Request) error {
 	request, err := h.PasskeyService.BeginLogin(r.Context())
 	if err != nil {
