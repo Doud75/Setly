@@ -7,11 +7,9 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log"
 	"setlist/api/model"
 	"setlist/api/repository"
-	"setlist/auth"
 	"setlist/auth/oauth"
 	"setlist/cache"
 	"strings"
@@ -25,10 +23,6 @@ const (
 	oauthStateTTL  = 10 * time.Minute
 	signupTokenTTL = 10 * time.Minute
 
-	// Une session volée ne doit pas permettre de deviner le mot de passe.
-	maxPasswordAttempts    = 5
-	passwordAttemptsWindow = 15 * time.Minute
-
 	oauthModeLogin = "login"
 	oauthModeLink  = "link"
 )
@@ -37,7 +31,6 @@ var (
 	ErrInvalidOAuthState    = errors.New("invalid oauth state")
 	ErrOAuthAccountMismatch = errors.New("oauth flow started by another account")
 	ErrInvalidSignupToken   = errors.New("invalid signup token")
-	ErrTooManyAttempts      = errors.New("too many wrong passwords")
 )
 
 // IdentityService gère les moyens de connexion d'un compte. Google est nil quand
@@ -57,12 +50,6 @@ type OAuthStartResponse struct {
 type OAuthCallbackPayload struct {
 	Code  string `json:"code"`
 	State string `json:"state"`
-}
-
-// PasswordConfirmationPayload accompagne la liaison et la déliaison. Un compte sans
-// mot de passe laisse CurrentPassword vide.
-type PasswordConfirmationPayload struct {
-	CurrentPassword string `json:"current_password"`
 }
 
 type CompleteSignupPayload struct {
@@ -114,7 +101,7 @@ func (s IdentityService) StartGoogleLogin(ctx context.Context) (*OAuthStartRespo
 // StartGoogleLink exige le mot de passe du compte, s'il en a un, avant tout départ
 // vers Google. Le state obtenu en garde la preuve jusqu'au retour.
 func (s IdentityService) StartGoogleLink(ctx context.Context, userID int, payload PasswordConfirmationPayload) (*OAuthStartResponse, error) {
-	if err := s.confirmPassword(ctx, userID, payload.CurrentPassword); err != nil {
+	if _, err := confirmPassword(ctx, s.Users.UserRepo, s.Redis, userID, payload.CurrentPassword); err != nil {
 		return nil, err
 	}
 	return s.startGoogle(ctx, oauthState{Mode: oauthModeLink, UserID: userID})
@@ -237,37 +224,10 @@ func (s IdentityService) LinkGoogle(ctx context.Context, userID int, sessionIssu
 
 // UnlinkGoogle exige le mot de passe du compte, s'il en a un.
 func (s IdentityService) UnlinkGoogle(ctx context.Context, userID int, payload PasswordConfirmationPayload) error {
-	if err := s.confirmPassword(ctx, userID, payload.CurrentPassword); err != nil {
+	if _, err := confirmPassword(ctx, s.Users.UserRepo, s.Redis, userID, payload.CurrentPassword); err != nil {
 		return err
 	}
 	return s.Identities.Unlink(ctx, userID, model.ProviderGoogle)
-}
-
-// confirmPassword laisse passer un compte sans mot de passe. L'essai est compté par
-// compte, quelle que soit l'IP, et avant la vérification : des requêtes simultanées
-// ne dépassent pas la limite. Sans Redis, elle échoue plutôt que de ne rien compter.
-func (s IdentityService) confirmPassword(ctx context.Context, userID int, password string) error {
-	user, err := s.Users.UserRepo.FindUserByID(ctx, userID)
-	if err != nil {
-		return mapNotFound(err, ErrUserNotFound)
-	}
-	if !user.HasPassword() {
-		return nil
-	}
-
-	key := fmt.Sprintf("identity:password-attempts:%d", userID)
-	attempts, err := cache.Count(ctx, s.Redis, key, passwordAttemptsWindow)
-	if err != nil {
-		return err
-	}
-	if attempts > maxPasswordAttempts {
-		return ErrTooManyAttempts
-	}
-	if !auth.CheckPasswordHash(password, user.PasswordHash) {
-		return ErrWrongCurrentPassword
-	}
-	cache.Delete(ctx, s.Redis, key)
-	return nil
 }
 
 func googleIdentity(subject, email string) model.ExternalIdentity {

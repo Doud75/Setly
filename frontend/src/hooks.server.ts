@@ -188,7 +188,8 @@ export const handle: Handle = async ({ event, resolve }) => {
                     id: decoded.user_id,
                     username: userInfo.username,
                     band_name: userInfo.band_name,
-                    role: userInfo.role
+                    role: userInfo.role,
+                    has_email: userInfo.has_email
                 };
             }
         } catch (error) {

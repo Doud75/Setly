@@ -12,16 +12,19 @@
         errors?: Record<string, string>;
         data?: {
             username?: string;
+            email?: string;
         };
     } | null;
 
-    let { form, data }: { form: ActionData; data: { redirectTo?: string; googleEnabled: boolean } } = $props();
+    let { form, data }: { form: ActionData; data: { redirectTo?: string; googleEnabled: boolean; emailEnabled: boolean } } = $props();
 
     let username = $state('');
     let password = $state('');
+    let email = $state('');
 
     $effect(() => {
         if (form?.data?.username) username = form.data.username;
+        if (form?.data?.email) email = form.data.email;
     });
 
     let hasMinLength = $derived(password.length >= 8);
@@ -94,6 +97,26 @@
                 <li class={hasSpecial ? 'text-teal-600 dark:text-teal-400' : ''}>Au moins 1 caractère spécial</li>
             </ul>
         </div>
+
+        {#if data.emailEnabled}
+            <div class="space-y-1">
+                <Input
+                        label="Adresse email (facultatif)"
+                        id="email"
+                        name="email"
+                        type="email"
+                        autocomplete="email"
+                        maxlength={254}
+                        bind:value={email}
+                />
+                {#if form?.errors?.email}
+                    <p class="text-sm text-red-500 font-medium">{form.errors.email}</p>
+                {/if}
+                <p class="text-xs text-slate-500 dark:text-slate-400">
+                    Pour récupérer votre compte en cas d'oubli du mot de passe. Vous recevrez un lien de confirmation.
+                </p>
+            </div>
+        {/if}
 
         {#if form?.error}
             <p class="text-center text-sm text-red-500 font-bold bg-red-50 dark:bg-red-900/10 p-2 rounded">{form.error}</p>

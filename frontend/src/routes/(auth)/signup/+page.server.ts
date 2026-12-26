@@ -1,17 +1,21 @@
 import { fail, redirect } from '@sveltejs/kit';
+import { isEmailEnabled } from '$lib/server/email';
 import { safeRedirect } from '$lib/server/redirect';
 import { setSessionCookies } from '$lib/server/session';
-import type { Actions } from './$types';
+import type { Actions, PageServerLoad } from './$types';
+
+export const load: PageServerLoad = () => ({ emailEnabled: isEmailEnabled() });
 
 export const actions: Actions = {
     default: async ({ request, cookies, fetch, url }) => {
         const data = await request.formData();
         const username = data.get('username')?.toString() || '';
         const password = data.get('password')?.toString() || '';
+        const email = isEmailEnabled() ? (data.get('email')?.toString().trim() ?? '') : '';
 
         const errors: Record<string, string> = {};
 
-        const { validateUsername, validatePassword } = await import('$lib/validation');
+        const { validateUsername, validatePassword, validateEmail } = await import('$lib/validation');
 
         const usernameValidation = validateUsername(username);
         if (!usernameValidation.success) {
@@ -23,9 +27,14 @@ export const actions: Actions = {
             errors.password = passwordValidation.error!;
         }
 
+        const emailValidation = email ? validateEmail(email) : { success: true };
+        if (!emailValidation.success) {
+            errors.email = emailValidation.error!;
+        }
+
         if (Object.keys(errors).length > 0) {
             return fail(400, {
-                data: { username },
+                data: { username, email },
                 errors
             });
         }
@@ -33,15 +42,15 @@ export const actions: Actions = {
         const response = await fetch('/api/auth/signup', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ username, password })
+            body: JSON.stringify({ username, password, ...(email && { email }) })
         });
 
         const result = await response.json();
         if (!response.ok) {
             if (result.code === 'USERNAME_TAKEN') {
-                return fail(409, { data: { username }, errors: { username: result.error } });
+                return fail(409, { data: { username, email }, errors: { username: result.error } });
             }
-            return fail(response.status, { data: { username }, error: result.error });
+            return fail(response.status, { data: { username, email }, error: result.error });
         }
 
         setSessionCookies(cookies, result);

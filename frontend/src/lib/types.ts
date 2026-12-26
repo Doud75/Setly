@@ -98,3 +98,9 @@ export type LoginMethods = {
     has_password: boolean;
     identities: { provider: string; email: string | null; created_at: string }[];
 };
+
+// `email` est confirmé ; `pending_email` attend un clic sur le lien envoyé.
+export type EmailStatus = {
+    email: string | null;
+    pending_email: string | null;
+};

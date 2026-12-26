@@ -10,6 +10,8 @@ import (
 
 type UserHandler struct {
 	UserService service.UserService
+	// ClientIP retourne l'adresse du client. Nécessaire si UserService.Email est défini.
+	ClientIP func(*http.Request) string
 }
 
 // UpdatePasswordResponse porte la nouvelle session de l'appareil, ou null si toutes les
@@ -46,6 +48,10 @@ func (h UserHandler) Signup(w http.ResponseWriter, r *http.Request) error {
 	payload, err := DecodeJSON[service.AuthPayload](r)
 	if err != nil {
 		return err
+	}
+
+	if h.ClientIP != nil {
+		payload.ClientIP = h.ClientIP(r)
 	}
 
 	response, err := h.UserService.Signup(r.Context(), payload)

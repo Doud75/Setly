@@ -132,6 +132,22 @@ func LastLoginMethod() *AppError {
 	return NewUserError(ErrLastLoginMethod, "Définissez un mot de passe avant de délier Google : c'est votre seul moyen de connexion.", http.StatusConflict)
 }
 
+func TooManyEmails() *AppError {
+	return NewUserError(ErrRateLimited, "Trop d'emails de confirmation demandés. Réessayez plus tard.", http.StatusTooManyRequests)
+}
+
+func NoPendingEmail() *AppError {
+	return NewUserError(ErrNotFound, "Aucune adresse n'attend de confirmation. Saisissez-la à nouveau.", http.StatusNotFound)
+}
+
+func InvalidEmailToken() *AppError {
+	return NewUserError(ErrInvalidEmailToken, "Ce lien n'est plus valable : il a expiré, a déjà été utilisé ou a été remplacé par un plus récent.", http.StatusBadRequest)
+}
+
+func EmailTaken() *AppError {
+	return NewUserError(ErrEmailTaken, "Cette adresse est déjà utilisée par un autre compte.", http.StatusConflict)
+}
+
 func TooManyPasswordAttempts() *AppError {
 	return NewUserError(ErrRateLimited, "Trop de mots de passe incorrects. Réessayez dans quelques minutes.", http.StatusTooManyRequests)
 }
@@ -159,4 +175,6 @@ const (
 	ErrIdentityTaken         = "IDENTITY_TAKEN"
 	ErrProviderAlreadyLinked = "PROVIDER_ALREADY_LINKED"
 	ErrLastLoginMethod       = "LAST_LOGIN_METHOD"
+	ErrInvalidEmailToken     = "INVALID_EMAIL_TOKEN"
+	ErrEmailTaken            = "EMAIL_TAKEN"
 )

@@ -1,7 +1,9 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -14,10 +16,12 @@ import (
 	"setlist/api/handler"
 	"setlist/api/middleware"
 	"setlist/api/model"
+	"setlist/api/repository"
 	"setlist/api/repository/mocks"
 	"setlist/api/service"
 	"setlist/auth"
 	"setlist/auth/oauth"
+	"setlist/config"
 
 	"github.com/alicebob/miniredis/v2"
 	"github.com/redis/go-redis/v9"
@@ -52,6 +56,11 @@ var protectedRoutes = map[string]routePolicy{
 	"POST /api/user/identities/google/start": {userOnly, false, "", true},
 	"POST /api/user/identities/google":       {userOnly, false, "", true},
 	"DELETE /api/user/identities/google":     {userOnly, false, "", true},
+
+	"GET /api/user/email":         {userOnly, false, "", true},
+	"PUT /api/user/email":         {userOnly, false, "", true},
+	"DELETE /api/user/email":      {userOnly, false, "", true},
+	"POST /api/user/email/resend": {userOnly, false, "", true},
 
 	"POST /api/bands":                               {userOnly, false, "", true},
 	"GET /api/bands/{bandId}/members":               {band, false, model.ScopeBandsRead, false},
@@ -95,6 +104,7 @@ var publicRoutes = map[string]bool{
 	"POST /api/auth/google/start":           true,
 	"POST /api/auth/google/callback":        true,
 	"POST /api/auth/google/complete-signup": true,
+	"POST /api/auth/email/confirm":          true,
 }
 
 // adminOnly marque un handler enveloppé par le middleware admin.
@@ -122,6 +132,7 @@ func TestRouter_RoutePolicy(t *testing.T) {
 		rateLimiter:  middleware.NewRateLimiter(false, nil, nil),
 
 		googleEnabled: true,
+		emailEnabled:  true,
 	})
 
 	for route, policy := range protectedRoutes {
@@ -173,6 +184,7 @@ func TestRouter_CurrentSessionPolicy(t *testing.T) {
 		admin:         func(next http.Handler) http.Handler { return next },
 		rateLimiter:   middleware.NewRateLimiter(false, nil, nil),
 		googleEnabled: true,
+		emailEnabled:  true,
 	})
 
 	for route, policy := range protectedRoutes {
@@ -219,7 +231,7 @@ func TestRouter_EveryRouteIsListed(t *testing.T) {
 	}
 }
 
-func TestRouter_GoogleDisabled(t *testing.T) {
+func TestRouter_OptionalFeaturesDisabled(t *testing.T) {
 	pass := func(_ middleware.PATAccess, next http.Handler) http.Handler { return next }
 	mux := newRouter(routerDeps{
 		auth:         pass,
@@ -234,6 +246,11 @@ func TestRouter_GoogleDisabled(t *testing.T) {
 		"POST /api/user/identities/google/start",
 		"POST /api/user/identities/google",
 		"DELETE /api/user/identities/google",
+		"GET /api/user/email",
+		"PUT /api/user/email",
+		"DELETE /api/user/email",
+		"POST /api/user/email/resend",
+		"POST /api/auth/email/confirm",
 	} {
 		method, path, _ := strings.Cut(route, " ")
 		rec := httptest.NewRecorder()
@@ -254,16 +271,19 @@ func (stubGoogle) Exchange(context.Context, string, string, string) (oauth.Ident
 	return oauth.Identity{}, oauth.ErrInvalidIdentity
 }
 
-func TestRouter_GooglePublicRoutesAreRateLimited(t *testing.T) {
+func TestRouter_OptionalPublicRoutesAreRateLimited(t *testing.T) {
 	for _, path := range []string{
 		"/api/auth/google/start",
 		"/api/auth/google/callback",
 		"/api/auth/google/complete-signup",
+		"/api/auth/email/confirm",
 	} {
 		t.Run(path, func(t *testing.T) {
 			client := redis.NewClient(&redis.Options{Addr: miniredis.RunT(t).Addr()})
 			defer client.Close()
 			pass := func(_ middleware.PATAccess, next http.Handler) http.Handler { return next }
+			emails := mocks.NewMockUserEmailRepository(gomock.NewController(t))
+			emails.EXPECT().Confirm(gomock.Any(), gomock.Any()).Return(model.EmailChange{}, repository.ErrInvalidEmailToken).AnyTimes()
 			mux := newRouter(routerDeps{
 				auth:            pass,
 				authUserOnly:    pass,
@@ -271,6 +291,8 @@ func TestRouter_GooglePublicRoutesAreRateLimited(t *testing.T) {
 				rateLimiter:     middleware.NewRateLimiter(true, client, nil),
 				identityHandler: handler.IdentityHandler{IdentityService: service.IdentityService{Google: stubGoogle{}, Redis: client}},
 				googleEnabled:   true,
+				emailHandler:    handler.EmailHandler{EmailService: &service.EmailService{Emails: emails}},
+				emailEnabled:    true,
 			})
 			for i := 1; i <= 6; i++ {
 				rec := httptest.NewRecorder()
@@ -280,5 +302,36 @@ func TestRouter_GooglePublicRoutesAreRateLimited(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestNewEmailService(t *testing.T) {
+	complete := config.Config{
+		SMTPHost: "smtp.exemple.test", SMTPPort: "587", SMTPUsername: "identifiant-smtp", SMTPPassword: "secret-smtp",
+		SMTPFrom: "Setly <setly@exemple.test>", PublicURL: "https://setly.test/",
+	}
+	if s := newEmailService(complete, service.EmailService{}); s == nil || s.Sender == nil || s.PublicURL != "https://setly.test" {
+		t.Errorf("configuration complète: %+v", s)
+	}
+
+	var logs bytes.Buffer
+	log.SetOutput(&logs)
+	defer log.SetOutput(os.Stderr)
+	for name, breakIt := range map[string]func(*config.Config){
+		"incomplète":            func(c *config.Config) { c.SMTPPassword = "" },
+		"port invalide":         func(c *config.Config) { c.SMTPPort = "identifiant-smtp" },
+		"expéditeur invalide":   func(c *config.Config) { c.SMTPFrom = "secret-smtp" },
+		"adresse sans schéma":   func(c *config.Config) { c.PublicURL = "setly.test" },
+		"adresse avec identité": func(c *config.Config) { c.PublicURL = "https://secret-smtp@setly.test" },
+	} {
+		cfg := complete
+		breakIt(&cfg)
+		logs.Reset()
+		if s := newEmailService(cfg, service.EmailService{}); s != nil {
+			t.Errorf("%s: activé", name)
+		}
+		if logs.Len() == 0 || strings.Contains(logs.String(), "secret-smtp") || strings.Contains(logs.String(), "identifiant-smtp") {
+			t.Errorf("%s: journal = %q", name, logs.String())
+		}
 	}
 }

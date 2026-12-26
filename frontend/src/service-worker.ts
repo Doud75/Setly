@@ -90,6 +90,9 @@ self.addEventListener('fetch', (event: FetchEvent) => {
 	if (path.startsWith('/api/auth') || path === '/logout') return;
 	// Étapes à usage unique de la connexion Google : rien à garder en cache.
 	if (path.startsWith('/auth/') || path.startsWith('/signup/google')) return;
+	// L'URL de la requête porte le token de confirmation dans son fragment : la mettre en
+	// cache le garderait sur l'appareil.
+	if (path.startsWith('/confirm-email')) return;
 
 	if (request.mode === 'navigate') {
 		event.respondWith(networkFirstNavigation(request));

@@ -96,6 +96,31 @@ Redis est nécessaire à cette connexion. En production, ces variables vont dans
 
 > Désactiver Google après coup bloque les comptes qui n'ont pas défini de mot de passe.
 
+#### Envoi d'emails (facultatif)
+
+Les membres peuvent ajouter une adresse email à leur compte, confirmée par un lien. Elle servira à récupérer un compte dont le mot de passe est oublié ([#148](https://github.com/Doud75/Setly/issues/148)). Sans configuration complète, l'interface n'en parle pas et tout le reste fonctionne.
+
+```bash
+SMTP_HOST=<serveur du service d'envoi>
+SMTP_PORT=587
+SMTP_USERNAME=<identifiant>
+SMTP_PASSWORD=<mot de passe>
+SMTP_FROM="Setly <ne-pas-repondre@votre-domaine>"
+ORIGIN=https://votre-domaine
+```
+
+*   La connexion est toujours chiffrée, avec un certificat valide : TLS direct sur le port 465, STARTTLS obligatoire sur les autres.
+*   `ORIGIN` est l'adresse publique du site, celle des liens dans les emails.
+*   Redis est nécessaire : il compte les envois et les essais de mot de passe.
+*   En production, ces variables vont dans le `.env` du serveur, lu par le backend et le frontend.
+*   Une valeur invalide désactive aussi les emails : le backend l'indique au démarrage, dans une ligne `[email]`.
+
+Avant d'activer l'envoi en production, le mainteneur doit :
+
+1.  **Choisir un service d'envoi** compatible SMTP avec authentification, et vérifier où il héberge les données et ses quotas.
+2.  **Configurer le DNS du domaine** d'envoi avec les enregistrements donnés par ce service : SPF, DKIM et DMARC. Sans eux, les emails finissent en spam ou sont refusés.
+3.  **Mettre à jour la politique de confidentialité** : adresse email facultative, utilisée seulement pour la récupération du compte et les avertissements de sécurité, transmise au service d'envoi, et supprimable depuis « Mon Compte ».
+
 ### 2. Lancer l'environnement de développement
 
 Grâce au `Makefile`, lancer tous les services est un jeu d'enfant.

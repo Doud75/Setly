@@ -3,6 +3,7 @@
     import Button from '$lib/components/ui/Button.svelte';
     import { enhance } from '$app/forms';
     import ApiTokensSection from '$lib/components/account/ApiTokensSection.svelte';
+    import EmailSection from '$lib/components/account/EmailSection.svelte';
     import LoginMethodsSection from '$lib/components/account/LoginMethodsSection.svelte';
     import { page } from '$app/state';
     import { googleMessage } from '$lib/googleMessages';
@@ -46,6 +47,9 @@
         <p class="mt-1 text-sm text-slate-500 dark:text-slate-400">
             Vos autres appareils seront déconnectés. Vos tokens d'accès API seront révoqués : il faudra en
             créer de nouveaux.
+            {#if data.emailStatus?.pending_email}
+                La confirmation de votre adresse email sera annulée : il faudra la redemander.
+            {/if}
         </p>
         {#if linkedGoogle}
             <p class="mt-3 rounded-md bg-amber-50 p-3 text-sm break-words text-amber-800 dark:bg-amber-900/20 dark:text-amber-300">
@@ -111,6 +115,15 @@
 
     {#if data.googleEnabled}
         <LoginMethodsSection methods={data.loginMethods} message={googleStatus} error={form?.unlinkError} />
+    {/if}
+
+    {#if data.emailEnabled}
+        <EmailSection
+                status={data.emailStatus}
+                {hasPassword}
+                message={form?.emailMessage}
+                error={form?.emailError}
+        />
     {/if}
 
     <ApiTokensSection

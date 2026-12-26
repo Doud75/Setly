@@ -14,6 +14,7 @@ import (
 	"setlist/cache"
 	"setlist/config"
 	"setlist/db"
+	"setlist/mailer"
 	"time"
 )
 
@@ -26,17 +27,27 @@ func main() {
 
 	userRepo := &repository.PgUserRepository{DB: dbPool}
 	refreshTokenRepo := &repository.PgRefreshTokenRepository{DB: dbPool}
+	rateLimiter := middleware.NewRateLimiter(
+		cfg.RateLimitEnabled,
+		redisClient,
+		middleware.ParseTrustedProxies(cfg.TrustedProxies),
+	)
+
+	emailRepo := &repository.PgUserEmailRepository{DB: dbPool}
+	emailService := newEmailService(cfg, service.EmailService{Users: userRepo, Emails: emailRepo, Redis: redisClient})
+
 	userService := service.UserService{
 		UserRepo:         userRepo,
 		RefreshTokenRepo: refreshTokenRepo,
 		JWTSecret:        cfg.JWTSecret,
+		Email:            emailService,
 	}
 	authService := service.AuthService{
 		UserRepo:         userRepo,
 		RefreshTokenRepo: refreshTokenRepo,
 		JWTSecret:        cfg.JWTSecret,
 	}
-	userHandler := handler.UserHandler{UserService: userService}
+	userHandler := handler.UserHandler{UserService: userService, ClientIP: rateLimiter.ClientIP}
 	authHandler := handler.AuthHandler{AuthService: authService}
 	bandHandler := handler.BandHandler{UserService: userService}
 
@@ -45,7 +56,7 @@ func main() {
 	interludeHandler := handler.InterludeHandler{InterludeService: interludeService}
 
 	infoRepo := &repository.PgInfoRepository{DB: dbPool}
-	infoHandler := handler.InfoHandler{InfoRepo: infoRepo, UserRepo: userRepo, Cache: redisClient}
+	infoHandler := handler.InfoHandler{InfoRepo: infoRepo, UserRepo: userRepo, Cache: redisClient, EmailEnabled: emailService != nil}
 
 	songRepo := &repository.PgSongRepository{DB: dbPool}
 	songService := service.SongService{SongRepo: songRepo, Cache: redisClient}
@@ -75,12 +86,6 @@ func main() {
 	}
 	identityHandler := handler.IdentityHandler{IdentityService: identityService}
 
-	rateLimiter := middleware.NewRateLimiter(
-		cfg.RateLimitEnabled,
-		redisClient,
-		middleware.ParseTrustedProxies(cfg.TrustedProxies),
-	)
-
 	patAuth := middleware.NewPATAuth(apiTokenService, rateLimiter)
 
 	mux := newRouter(routerDeps{
@@ -100,6 +105,8 @@ func main() {
 		apiTokenHandler:   apiTokenHandler,
 		identityHandler:   identityHandler,
 		googleEnabled:     cfg.GoogleEnabled(),
+		emailHandler:      handler.EmailHandler{EmailService: emailService, ClientIP: rateLimiter.ClientIP},
+		emailEnabled:      emailService != nil,
 	})
 
 	go func() {
@@ -110,6 +117,9 @@ func main() {
 			}
 			if err := invitationRepo.CleanExpiredInvitations(ctx); err != nil {
 				log.Printf("[cleanup] invitations: %v", err)
+			}
+			if err := emailRepo.CleanExpired(ctx); err != nil {
+				log.Printf("[cleanup] confirmations d'email: %v", err)
 			}
 		}
 		runCleanup()
@@ -126,6 +136,34 @@ func main() {
 	if err := http.ListenAndServe(address, mux); err != nil {
 		log.Fatalf("Could not start server: %s\n", err)
 	}
+}
+
+// newEmailService complète base, ou retourne nil si l'envoi d'emails n'est pas configuré ou
+// l'est mal : le reste de l'application fonctionne sans lui.
+func newEmailService(cfg config.Config, base service.EmailService) *service.EmailService {
+	if !cfg.EmailEnabled() {
+		log.Println("[email] SMTP_HOST, SMTP_PORT, SMTP_USERNAME, SMTP_PASSWORD, SMTP_FROM ou ORIGIN absent : emails désactivés.")
+		return nil
+	}
+	sender, err := mailer.NewSMTPSender(mailer.SMTPConfig{
+		Host:     cfg.SMTPHost,
+		Port:     cfg.SMTPPort,
+		Username: cfg.SMTPUsername,
+		Password: cfg.SMTPPassword,
+		From:     cfg.SMTPFrom,
+	})
+	if err != nil {
+		log.Printf("[ERROR][email] %v : emails désactivés.", err)
+		return nil
+	}
+	publicURL, err := service.ParsePublicURL(cfg.PublicURL)
+	if err != nil {
+		log.Printf("[ERROR][email] %v : emails désactivés.", err)
+		return nil
+	}
+	base.Sender = sender
+	base.PublicURL = publicURL
+	return &base
 }
 
 type routerDeps struct {
@@ -145,6 +183,8 @@ type routerDeps struct {
 	apiTokenHandler   handler.APITokenHandler
 	identityHandler   handler.IdentityHandler
 	googleEnabled     bool
+	emailHandler      handler.EmailHandler
+	emailEnabled      bool
 }
 
 // newRouter enregistre toutes les routes. Chaque route protégée déclare le scope
@@ -184,6 +224,14 @@ func newRouter(d routerDeps) *http.ServeMux {
 		mux.Handle("POST /api/user/identities/google/start", d.authUserOnly(middleware.DenyPAT, handler.Wrap(d.identityHandler.StartGoogleLink)))
 		mux.Handle("POST /api/user/identities/google", d.authUserOnly(middleware.DenyPAT, handler.Wrap(d.identityHandler.LinkGoogle)))
 		mux.Handle("DELETE /api/user/identities/google", d.authUserOnly(middleware.DenyPAT, handler.Wrap(d.identityHandler.UnlinkGoogle)))
+	}
+
+	if d.emailEnabled {
+		mux.Handle("GET /api/user/email", d.authUserOnly(middleware.DenyPAT, handler.Wrap(d.emailHandler.Get)))
+		mux.Handle("PUT /api/user/email", d.authUserOnly(middleware.DenyPAT, handler.Wrap(d.emailHandler.Request)))
+		mux.Handle("DELETE /api/user/email", d.authUserOnly(middleware.DenyPAT, handler.Wrap(d.emailHandler.Remove)))
+		mux.Handle("POST /api/user/email/resend", d.authUserOnly(middleware.DenyPAT, handler.Wrap(d.emailHandler.Resend)))
+		mux.Handle("POST /api/auth/email/confirm", d.rateLimiter.LimitMiddleware(handler.Wrap(d.emailHandler.Confirm)))
 	}
 
 	mux.Handle("POST /api/bands", d.authUserOnly(middleware.DenyPAT, handler.Wrap(d.bandHandler.CreateBand)))
