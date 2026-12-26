@@ -185,7 +185,7 @@ func TestRouter_CurrentSessionPolicy(t *testing.T) {
 	for route, policy := range protectedRoutes {
 		method, path, _ := strings.Cut(route, " ")
 		send := func(token string) *httptest.ResponseRecorder {
-			req := httptest.NewRequest(method, path, nil)
+			req := httptest.NewRequest(method, strings.ReplaceAll(path, "{bandId}", "1"), nil)
 			req.Header.Set("Authorization", "Bearer "+token)
 			req.Header.Set("X-Band-ID", "1")
 			rec := httptest.NewRecorder()
