@@ -106,6 +106,8 @@ Trois règles transverses :
   code `INSUFFICIENT_SCOPE`.
 - Les routes du groupe actif exigent l'en-tête **`X-Band-ID`** en plus du `Authorization` ;
   sans lui l'API répond `400 En-tête X-Band-ID manquant.`
+- Dans `/api/bands/{bandId}/…`, `{bandId}` doit être identique à `X-Band-ID`, sinon l'API répond `400`.
+  Seule exception : `DELETE .../members/me`, qui quitte le groupe de l'URL quel que soit le groupe actif ;
 - Les suppressions et la gestion des membres passent par `middleware.AdminOnly` : `403` pour un simple membre.
 
 Les erreurs suivent toutes le format de `api/apierror` :

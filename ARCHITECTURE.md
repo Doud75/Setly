@@ -86,7 +86,7 @@ En pratique : si tu écris un handler, retourne une `apierror` plutôt que d'app
 Deux middlewares d'authentification, selon ce dont la route a besoin. Tous deux acceptent un JWT de session ou un [token d'accès personnel](#tokens-daccès-personnels) :
 
 - **`JWTAuthUserOnly`** — valide le token et identifie l'utilisateur. Suffisant pour les routes qui ne dépendent d'aucun groupe (profil, liste des groupes de l'utilisateur…).
-- **`JWTAuth`** — valide le token **et** exige un en-tête `X-Band-ID`. Le middleware vérifie que l'utilisateur appartient bien à ce groupe, puis attache l'appartenance et le rôle au contexte de la requête.
+- **`JWTAuth`** — valide le token **et** exige un en-tête `X-Band-ID`. Le middleware vérifie que l'utilisateur appartient bien à ce groupe, puis attache l'appartenance et le rôle au contexte de la requête. Si l'URL contient `{bandId}`, il doit être identique à `X-Band-ID`, sinon la réponse est `400`.
 - **`AdminOnly`** — s'empile par-dessus `JWTAuth` pour les actions réservées aux administrateurs du groupe.
 
 > ⚠️ **Règle de sécurité à ne pas enfreindre.** L'identifiant du groupe doit toujours être lu **depuis le contexte de la requête**, jamais depuis le corps ou les paramètres d'URL. Lire un `band_id` fourni par le client permettrait à un utilisateur d'accéder aux données d'un groupe auquel il n'appartient pas. C'est le principal vecteur de fuite dans une application multi-tenant comme celle-ci.

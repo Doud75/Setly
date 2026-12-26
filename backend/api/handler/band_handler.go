@@ -203,13 +203,14 @@ func (h BandHandler) CreateBand(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
+// LeaveBand quitte le groupe de l'URL, qui n'est pas forcément le groupe actif.
 func (h BandHandler) LeaveBand(w http.ResponseWriter, r *http.Request) error {
 	userID, err := GetUserID(r)
 	if err != nil {
 		return err
 	}
 
-	bandID, err := GetBandID(r)
+	bandID, err := GetIntParam(r, "bandId")
 	if err != nil {
 		return err
 	}
