@@ -211,14 +211,16 @@ func newAuthResponse(token, refreshToken string, bands []model.BandWithRole) *Au
 // sessions du compte sont fermées. Retourne la nouvelle session de l'appareil, ou nil
 // s'il n'a pas présenté de refresh token valide.
 func (s UserService) UpdatePassword(ctx context.Context, userID int, payload UpdatePasswordPayload) (*AuthResponse, error) {
+	user, err := confirmPassword(ctx, s.UserRepo, s.Redis, userID, payload.CurrentPassword)
+	if err != nil {
+		return nil, err
+	}
+
 	if err := ValidatePassword(payload.NewPassword); err != nil {
 		return nil, err
 	}
-	user, err := confirmAccount(ctx, s.UserRepo, s.Redis, userID, ActionSetPassword, AccountConfirmationPayload{
-		PasswordConfirmationPayload: PasswordConfirmationPayload{CurrentPassword: payload.CurrentPassword},
-		GoogleConfirmation:          payload.GoogleConfirmation,
-	})
-	if err != nil {
+	// Après la validation : un nouveau mot de passe refusé ne consomme pas la confirmation.
+	if err := consumeGoogleConfirmation(ctx, s.Redis, user, ActionSetPassword, payload.GoogleConfirmation); err != nil {
 		return nil, err
 	}
 

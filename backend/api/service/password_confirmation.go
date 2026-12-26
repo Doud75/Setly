@@ -62,27 +62,39 @@ type googleConfirmation struct {
 // Google obtenue pour cette action. Elle est consommée : valider le reste de la demande avant.
 func confirmAccount(ctx context.Context, users repository.UserRepository, client *redis.Client, userID int, action ConfirmedAction, payload AccountConfirmationPayload) (model.User, error) {
 	user, err := confirmPassword(ctx, users, client, userID, payload.CurrentPassword)
-	if err != nil || user.HasPassword() {
-		return user, err
-	}
-	if payload.GoogleConfirmation == "" {
-		return model.User{}, ErrGoogleConfirmationRequired
-	}
-	value, found, err := cache.Take(ctx, client, googleConfirmationKey(payload.GoogleConfirmation))
 	if err != nil {
 		return model.User{}, err
 	}
+	if err := consumeGoogleConfirmation(ctx, client, user, action, payload.GoogleConfirmation); err != nil {
+		return model.User{}, err
+	}
+	return user, nil
+}
+
+// consumeGoogleConfirmation n'exige rien d'un compte qui a un mot de passe : confirmPassword
+// l'a vérifié.
+func consumeGoogleConfirmation(ctx context.Context, client *redis.Client, user model.User, action ConfirmedAction, token string) error {
+	if user.HasPassword() {
+		return nil
+	}
+	if token == "" {
+		return ErrGoogleConfirmationRequired
+	}
+	value, found, err := cache.Take(ctx, client, googleConfirmationKey(token))
+	if err != nil {
+		return err
+	}
 	if !found {
-		return model.User{}, ErrGoogleConfirmationRequired
+		return ErrGoogleConfirmationRequired
 	}
 	var confirmation googleConfirmation
 	if err := json.Unmarshal([]byte(value), &confirmation); err != nil {
-		return model.User{}, err
+		return err
 	}
-	if confirmation != (googleConfirmation{UserID: userID, Action: action}) {
-		return model.User{}, ErrGoogleConfirmationRequired
+	if confirmation != (googleConfirmation{UserID: user.ID, Action: action}) {
+		return ErrGoogleConfirmationRequired
 	}
-	return user, nil
+	return nil
 }
 
 func storeGoogleConfirmation(ctx context.Context, client *redis.Client, confirmation googleConfirmation) (string, error) {

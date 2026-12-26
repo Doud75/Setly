@@ -89,6 +89,12 @@ func (f *emailFixture) withoutPassword() {
 	f.users.EXPECT().FindUserByID(gomock.Any(), 1).Return(model.User{ID: 1, Username: "zoe"}, nil).AnyTimes()
 }
 
+func (f *emailFixture) anyAccountWithoutPassword() {
+	f.users.EXPECT().FindUserByID(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, id int) (model.User, error) {
+		return model.User{ID: id, Username: "zoe"}, nil
+	}).AnyTimes()
+}
+
 func (f *emailFixture) withPassword(t *testing.T) {
 	t.Helper()
 	hash, err := hashPasswordForTest("Password123!")
@@ -300,7 +306,7 @@ func TestEmailService_Limits(t *testing.T) {
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
 			f := newEmailFixture(t)
-			f.users.EXPECT().FindUserByID(ctx, gomock.Any()).Return(model.User{Username: "zoe"}, nil).AnyTimes()
+			f.anyAccountWithoutPassword()
 			// Une demande refusée ne touche pas à la précédente : pas un appel de plus.
 			f.emails.EXPECT().SavePending(ctx, gomock.Any(), gomock.Any(), gomock.Any()).Return(nil).Times(tt.max + 1)
 
@@ -343,7 +349,7 @@ func TestEmailService_Limits(t *testing.T) {
 
 func TestEmailService_TotalLimitIsLoggedOnce(t *testing.T) {
 	f := newEmailFixture(t)
-	f.users.EXPECT().FindUserByID(gomock.Any(), gomock.Any()).Return(model.User{Username: "zoe"}, nil).AnyTimes()
+	f.anyAccountWithoutPassword()
 	f.redis.Set("email:sends:total:"+sha256Hex(""), "200")
 	for i := range 3 {
 		by := EmailRequester{UserID: i + 1, IP: fmt.Sprintf("203.0.113.%d", i)}
@@ -361,7 +367,7 @@ func TestEmailService_TotalLimitIsLoggedOnce(t *testing.T) {
 func TestEmailService_RecipientLimitIsSilent(t *testing.T) {
 	ctx := context.Background()
 	f := newEmailFixture(t)
-	f.users.EXPECT().FindUserByID(ctx, gomock.Any()).Return(model.User{Username: "zoe"}, nil).AnyTimes()
+	f.anyAccountWithoutPassword()
 	// gomock échoue si la limite atteinte n'empêche pas de toucher à la demande précédente.
 	f.emails.EXPECT().SavePending(ctx, gomock.Any(), gomock.Any(), gomock.Any()).Return(nil).Times(11)
 	request := func(i int, email string) EmailRequestResponse {

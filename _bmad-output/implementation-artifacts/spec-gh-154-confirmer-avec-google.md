@@ -35,5 +35,5 @@ Ceux de l'issue, étendus aux trois actions.
 ## Résultat
 
 - Routes : `POST /api/user/identities/google/confirm/start` et `POST /api/user/identities/google/confirm` (66 au total). Aucune migration.
-- `UpdatePassword` valide le nouveau mot de passe avant le reste : un refus ne consomme pas la confirmation, et ne dit rien du mot de passe actuel.
+- `UpdatePassword` vérifie le mot de passe actuel, valide le nouveau, puis consomme la confirmation : un nouveau mot de passe refusé ne la consomme pas. Un premier essai validait le nouveau d'abord ; la CI a montré que cela changeait l'erreur des comptes avec mot de passe.
 - Vérifié : tests Go, 475 tests Vitest, svelte-check, ESLint sur les fichiers touchés. Non vérifié : un vrai compte Google, le rendu dans un navigateur.
