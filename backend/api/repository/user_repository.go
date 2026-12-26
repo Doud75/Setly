@@ -93,6 +93,7 @@ func (r *PgUserRepository) CreateUser(ctx context.Context, username, passwordHas
 	return user, nil
 }
 
+// CreateUserAndAddToBand crée un compte dont un admin a choisi le mot de passe.
 func (r *PgUserRepository) CreateUserAndAddToBand(ctx context.Context, bandID int, username, passwordHash, role string) (model.User, error) {
 	tx, err := r.DB.Begin(ctx)
 	if err != nil {
@@ -101,7 +102,7 @@ func (r *PgUserRepository) CreateUserAndAddToBand(ctx context.Context, bandID in
 	defer tx.Rollback(ctx)
 
 	var user model.User
-	userQuery := `INSERT INTO users (username, password_hash) VALUES ($1, $2) RETURNING id, username, created_at`
+	userQuery := `INSERT INTO users (username, password_hash, password_set_by_admin) VALUES ($1, $2, TRUE) RETURNING id, username, created_at`
 	err = tx.QueryRow(ctx, userQuery, username, passwordHash).Scan(&user.ID, &user.Username, &user.CreatedAt)
 	if err != nil {
 		var pgErr *pgconn.PgError
@@ -227,10 +228,32 @@ func requireCurrentSession(ctx context.Context, tx pgx.Tx, userID int, issuedAt 
 	return nil
 }
 
-// ChangePassword écrit le mot de passe, révoque les tokens d'accès personnels, annule la
-// confirmation d'email en attente (un intrus a pu la demander) et ferme toutes les sessions
-// du compte, dans une seule transaction. Une session n'est ouverte
-// que si l'appareil présente un refresh token valide de ce compte.
+// newPasswordColumns écrit le hash $1 et la date $2. Un admin connaît le premier mot de passe
+// d'un compte qu'il a créé et a pu y confirmer sa propre adresse : elle part avec lui, sinon
+// elle lui rendrait l'accès.
+const newPasswordColumns = `password_hash = $1, password_changed_at = $2,
+	email = CASE WHEN password_set_by_admin THEN NULL ELSE email END, password_set_by_admin = FALSE`
+
+// closeAccountAccess ferme toutes les sessions, révoque les tokens d'accès personnels et
+// annule le lien de réinitialisation et la confirmation d'email en attente : un intrus a pu
+// les demander.
+func closeAccountAccess(ctx context.Context, tx pgx.Tx, userID int) error {
+	if _, err := tx.Exec(ctx, `UPDATE api_tokens SET revoked_at = NOW() WHERE user_id = $1 AND revoked_at IS NULL`, userID); err != nil {
+		return err
+	}
+	if err := deletePendingEmail(ctx, tx, userID); err != nil {
+		return err
+	}
+	if err := deletePasswordReset(ctx, tx, userID); err != nil {
+		return err
+	}
+	_, err := tx.Exec(ctx, `DELETE FROM refresh_tokens WHERE user_id = $1`, userID)
+	return err
+}
+
+// ChangePassword écrit le mot de passe et ferme les accès du compte (closeAccountAccess),
+// dans une seule transaction. Une session n'est ouverte que si l'appareil présente un
+// refresh token valide de ce compte.
 func (r *PgUserRepository) ChangePassword(ctx context.Context, change model.PasswordChange) (bool, error) {
 	tx, err := r.DB.Begin(ctx)
 	if err != nil {
@@ -246,7 +269,7 @@ func (r *PgUserRepository) ChangePassword(ctx context.Context, change model.Pass
 	// été enregistrée avant ce changement lui est antérieur.
 	changedAt := time.Now()
 	updateQuery := `
-		UPDATE users SET password_hash = $1, password_changed_at = $2
+		UPDATE users SET ` + newPasswordColumns + `
 		WHERE id = $3 AND COALESCE(password_hash, '') = $4`
 	cmdTag, err := tx.Exec(ctx, updateQuery, change.NewHash, changedAt, change.UserID, change.CurrentHash)
 	if err != nil {
@@ -256,19 +279,11 @@ func (r *PgUserRepository) ChangePassword(ctx context.Context, change model.Pass
 		return false, ErrPasswordChanged
 	}
 
-	if _, err := tx.Exec(ctx, `UPDATE api_tokens SET revoked_at = NOW() WHERE user_id = $1 AND revoked_at IS NULL`, change.UserID); err != nil {
-		return false, err
-	}
-
-	if err := deletePendingEmail(ctx, tx, change.UserID); err != nil {
-		return false, err
-	}
-
 	openSession, err := isUsableRefreshToken(ctx, tx, change.UserID, change.PresentedTokenHash)
 	if err != nil {
 		return false, err
 	}
-	if _, err := tx.Exec(ctx, `DELETE FROM refresh_tokens WHERE user_id = $1`, change.UserID); err != nil {
+	if err := closeAccountAccess(ctx, tx, change.UserID); err != nil {
 		return false, err
 	}
 	if openSession {

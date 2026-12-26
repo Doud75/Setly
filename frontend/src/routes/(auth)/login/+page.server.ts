@@ -1,12 +1,13 @@
 import { fail, redirect } from '@sveltejs/kit';
-import { isFeatureEnabled } from '$lib/server/features';
+import { readFeatures } from '$lib/server/features';
 import { safeRedirect } from '$lib/server/redirect';
 import { setSessionCookies } from '$lib/server/session';
 import type { Actions, PageServerLoad } from './$types';
 
-export const load: PageServerLoad = async ({ fetch }) => ({
-    passkeyEnabled: (await isFeatureEnabled(fetch, 'passkey')) === true
-});
+export const load: PageServerLoad = async ({ fetch }) => {
+    const features = await readFeatures(fetch);
+    return { passkeyEnabled: features?.passkey === true, emailEnabled: features?.email === true };
+};
 
 export const actions: Actions = {
     default: async ({ request, cookies, fetch, url }) => {

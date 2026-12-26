@@ -7,7 +7,7 @@ export const load: LayoutLoad = ({ data, url }) => {
     const { pathname } = url;
 
     const isLoginOrSignup = pathname.startsWith('/login') || pathname.startsWith('/signup');
-    const isPublicRoute = isLoginOrSignup || pathname.startsWith('/join') || pathname === '/confirm-email' || pathname === '/offline';
+    const isPublicRoute = isLoginOrSignup || pathname.startsWith('/join') || ['/confirm-email', '/forgot-password', '/reset-password'].includes(pathname) || pathname === '/offline';
 
     if (!user && !isPublicRoute) {
         // En offline, le server load ne peut pas résoudre l'user.

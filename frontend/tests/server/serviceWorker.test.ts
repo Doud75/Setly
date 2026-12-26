@@ -70,9 +70,9 @@ it('garde les pages ordinaires', async () => {
 });
 
 // La clé du cache serait l'URL de la requête, fragment et token compris.
-it('ne touche pas à la page de confirmation', async () => {
-	expect(await visit('/confirm-email#TOKEN')).toBeUndefined();
-	expect(await visit('/confirm-email/__data.json', 'cors')).toBeUndefined();
+it.each(['/confirm-email', '/reset-password'])('ne touche pas à la page %s', async (path) => {
+	expect(await visit(`${path}#TOKEN`)).toBeUndefined();
+	expect(await visit(`${path}/__data.json`, 'cors')).toBeUndefined();
 	expect(cached()).toEqual([]);
 });
 

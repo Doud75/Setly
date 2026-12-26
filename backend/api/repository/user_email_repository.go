@@ -35,11 +35,11 @@ type PgUserEmailRepository struct {
 func (r *PgUserEmailRepository) GetStatus(ctx context.Context, userID int) (model.EmailStatus, error) {
 	var status model.EmailStatus
 	query := `
-		SELECT u.email, c.email
+		SELECT u.email, c.email, u.email IS NOT NULL AND u.password_set_by_admin
 		FROM users u
 		LEFT JOIN email_confirmations c ON c.user_id = u.id AND c.expires_at > NOW()
 		WHERE u.id = $1`
-	err := r.DB.QueryRow(ctx, query, userID).Scan(&status.Email, &status.Pending)
+	err := r.DB.QueryRow(ctx, query, userID).Scan(&status.Email, &status.Pending, &status.RemovedOnPasswordChange)
 	return status, err
 }
 
@@ -154,13 +154,17 @@ func (r *PgUserEmailRepository) Confirm(ctx context.Context, tokenHash string) (
 		}
 		return model.EmailChange{}, err
 	}
+	// Un lien envoyé à l'ancienne adresse ne doit plus servir.
+	if err := deletePasswordReset(ctx, tx, userID); err != nil {
+		return model.EmailChange{}, err
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return model.EmailChange{}, err
 	}
 	return change, nil
 }
 
-// Remove supprime l'email confirmé et la demande en attente. Sans effet s'il n'y en a pas.
+// Remove supprime l'email confirmé, la demande en attente et le lien de réinitialisation. Sans effet s'il n'y en a pas.
 func (r *PgUserEmailRepository) Remove(ctx context.Context, userID int, sessionIssuedAt time.Time) (model.EmailChange, error) {
 	tx, err := r.DB.Begin(ctx)
 	if err != nil {
@@ -179,6 +183,9 @@ func (r *PgUserEmailRepository) Remove(ctx context.Context, userID int, sessionI
 		return model.EmailChange{}, err
 	}
 	if err := deletePendingEmail(ctx, tx, userID); err != nil {
+		return model.EmailChange{}, err
+	}
+	if err := deletePasswordReset(ctx, tx, userID); err != nil {
 		return model.EmailChange{}, err
 	}
 	if err := tx.Commit(ctx); err != nil {

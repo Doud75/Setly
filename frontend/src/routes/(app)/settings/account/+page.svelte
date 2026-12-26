@@ -77,8 +77,13 @@
         {#if recoveryEmail}
             <p class="mt-3 rounded-md bg-amber-50 p-3 text-sm break-words text-amber-800 dark:bg-amber-900/20 dark:text-amber-300">
                 {#if data.emailStatus?.email}
-                    L'adresse email <strong class="break-all">{data.emailStatus.email}</strong> restera liée à ce compte
-                    Setly après le changement.
+                    {#if data.emailStatus.removed_on_password_change}
+                        L'adresse email <strong class="break-all">{data.emailStatus.email}</strong> sera retirée : un
+                        administrateur a créé ce compte et a pu la choisir. Vous pourrez l'ajouter de nouveau ensuite.
+                    {:else}
+                        L'adresse email <strong class="break-all">{data.emailStatus.email}</strong> restera liée à ce
+                        compte Setly après le changement.
+                    {/if}
                 {/if}
                 {#if data.emailStatus?.pending_email}
                     La confirmation de l'adresse email

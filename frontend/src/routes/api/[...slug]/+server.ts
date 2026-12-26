@@ -7,7 +7,7 @@ const BACKEND_URL = env.BACKEND_INTERNAL_URL || 'http://backend:8089/api';
 
 // Leurs réponses portent un `state`, un token à usage unique ou une session : seules nos
 // routes serveur les appellent, elles gardent ces valeurs dans des cookies `httpOnly`.
-const SERVER_ONLY = /\/((auth|user\/identities)\/google|auth\/passkey|user\/(password|passkeys))(\/|$)/;
+const SERVER_ONLY = /\/((auth|user\/identities)\/google|auth\/(passkey|password)|user\/(password|passkeys))(\/|$)/;
 
 /**
  * Construit l'URL du backend, ou retourne null si le chemin est refusé. Le contrôle

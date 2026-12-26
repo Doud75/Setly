@@ -100,6 +100,12 @@ describe('Mon Compte', () => {
 		expect(document.querySelector(`${target} form[action="?/removeEmail"]`)).not.toBeNull();
 	});
 
+	it("compte créé par un admin : prévient que l'adresse sera retirée", () => {
+		account({ email: 'zoe@exemple.test', pending_email: null, removed_on_password_change: true });
+		expect(warning()).toContain('sera retirée');
+		expect(warning()).not.toContain('restera liée');
+	});
+
 	it('compte sans mot de passe : ne le demande pas', () => {
 		account({ email: 'zoe@exemple.test', pending_email: null }, { hasPassword: false });
 		expect(fieldsOf('?/saveEmail')).toBeNull();

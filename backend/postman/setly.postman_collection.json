@@ -360,6 +360,82 @@
           "response": []
         },
         {
+          "name": "Mot de passe oublié : demander un lien",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/password/forgot",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "password",
+                "forgot"
+              ]
+            },
+            "description": "`204`, que le compte existe ou non. `identifier` est un nom d'utilisateur ou un email. `429` (`RATE_LIMITED`) au-delà de la limite par IP. `404` si l'envoi d'emails n'est pas configuré.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"identifier\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Mot de passe oublié : choisir le nouveau",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/password/reset",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "password",
+                "reset"
+              ]
+            },
+            "description": "`200` avec une session, comme une connexion. Le `token` suit le `#` du lien. Ferme les autres sessions et révoque les tokens d'accès personnels. `400` (`INVALID_PASSWORD_RESET`) si le lien est inconnu, expiré, remplacé ou déjà utilisé.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"token\": \"\",\n  \"new_password\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
           "name": "Passkey : départ",
           "request": {
             "method": "POST",

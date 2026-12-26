@@ -168,7 +168,7 @@ func TooManyPasskeys() *AppError {
 }
 
 func TooManyEmails() *AppError {
-	return NewUserError(ErrRateLimited, "Trop d'emails de confirmation demandés. Réessayez plus tard.", http.StatusTooManyRequests)
+	return NewUserError(ErrRateLimited, "Trop d'emails demandés. Réessayez plus tard.", http.StatusTooManyRequests)
 }
 
 func NoPendingEmail() *AppError {
@@ -177,6 +177,10 @@ func NoPendingEmail() *AppError {
 
 func InvalidEmailToken() *AppError {
 	return NewUserError(ErrInvalidEmailToken, "Ce lien n'est plus valable : il a expiré, a déjà été utilisé ou a été remplacé par un plus récent.", http.StatusBadRequest)
+}
+
+func InvalidPasswordReset() *AppError {
+	return NewUserError(ErrInvalidPasswordReset, "Ce lien n'est plus valable : il a expiré, a déjà été utilisé ou a été remplacé par un plus récent.", http.StatusBadRequest)
 }
 
 func EmailTaken() *AppError {
@@ -213,6 +217,8 @@ const (
 	ErrLastLoginMethod       = "LAST_LOGIN_METHOD"
 	ErrInvalidEmailToken     = "INVALID_EMAIL_TOKEN"
 	ErrEmailTaken            = "EMAIL_TAKEN"
+
+	ErrInvalidPasswordReset = "INVALID_PASSWORD_RESET"
 
 	ErrOtherGoogleAccount         = "OTHER_GOOGLE_ACCOUNT"
 	ErrGoogleConfirmationRequired = "GOOGLE_CONFIRMATION_REQUIRED"

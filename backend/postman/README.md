@@ -1,6 +1,6 @@
 # Collection Postman — API Setly
 
-`setly.postman_collection.json` couvre les **66 routes** exposées par `backend/main.go`
+`setly.postman_collection.json` couvre les **68 routes** exposées par `backend/main.go`
 (collection Postman v2.1, importable aussi dans Insomnia, Bruno ou Hoppscotch).
 
 ## Importer
@@ -44,7 +44,7 @@ Deux réflexes pour que ça le reste :
 
 - **Auth** : `Bearer {{token}}` est défini au niveau de la collection et hérité partout ;
   les routes publiques (`signup`, `login`, `refresh`, `GET /api/invitations/{token}`,
-  `health`, `features`, `auth/google/*`, `auth/passkey/*`, `auth/email/confirm`) le désactivent individuellement.
+  `health`, `features`, `auth/google/*`, `auth/passkey/*`, `auth/email/confirm`, `auth/password/*`) le désactivent individuellement.
 - **Groupe actif** : la plupart des routes passent par `middleware.JWTAuth`, qui exige
   l'en-tête **`X-Band-ID`**. Sans lui : `400 En-tête X-Band-ID manquant.` Les routes du
   dossier *Utilisateur* passent par `JWTAuthUserOnly` et s'en dispensent.
@@ -58,8 +58,8 @@ Deux réflexes pour que ça le reste :
   reçu, après le `#` du lien. `GET /api/features` dit si elles sont activées.
 - **Passkeys** : ces routes répondent `404` sans les variables `WEBAUTHN_*`. Le champ `credential` est signé
   par un appareil : sans lui, les routes `finish` ne se testent que sur leurs erreurs.
-- **Rate limiting** : `POST /api/auth/login`, `/api/auth/signup`, `/api/auth/google/*`, `/api/auth/passkey/*`
-  et `/api/auth/email/confirm` sont limités quand `RATE_LIMIT_ENABLED` est actif. Les envois d'emails ont leurs
+- **Rate limiting** : `POST /api/auth/login`, `/api/auth/signup`, `/api/auth/google/*`, `/api/auth/passkey/*`,
+  `/api/auth/password/*` et `/api/auth/email/confirm` sont limités quand `RATE_LIMIT_ENABLED` est actif. Les envois d'emails ont leurs
   propres limites, toujours actives.
 
 ⚠️ La collection attaque le backend **en direct** sur le port 8089. Le frontend, lui, passe

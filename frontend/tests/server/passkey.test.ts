@@ -194,7 +194,7 @@ describe('activation', () => {
 		[{ passkey: true }, 503, false]
 	])('page de connexion : %j (%i) donne %s', async (features, status, expected) => {
 		const event = eventWith({}, Response.json(features, { status }));
-		expect(await call(loginLoad, event)).toEqual({ passkeyEnabled: expected });
+		expect(await call(loginLoad, event)).toEqual({ passkeyEnabled: expected, emailEnabled: false });
 	});
 
 	it.each([

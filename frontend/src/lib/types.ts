@@ -117,6 +117,8 @@ export type LoginMethods = {
 export type EmailStatus = {
     email: string | null;
     pending_email: string | null;
+    /** Compte créé par un admin : l'adresse part au premier changement de mot de passe. */
+    removed_on_password_change?: boolean;
 };
 
 export type Passkey = {
