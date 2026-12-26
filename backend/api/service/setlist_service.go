@@ -67,9 +67,13 @@ type DuplicateSetlistPayload struct {
 
 var hexColorRegex = regexp.MustCompile(`^#(?:[0-9a-fA-F]{3}){1,2}$`)
 
+func validateSetlistName(name string) error {
+	return validateRequired("Le nom de la setlist", name, maxTitleLength, ErrSetlistNameRequired)
+}
+
 func (s SetlistService) Create(ctx context.Context, payload CreateSetlistPayload, bandID int) (model.Setlist, error) {
-	if payload.Name == "" {
-		return model.Setlist{}, ErrSetlistNameRequired
+	if err := validateSetlistName(payload.Name); err != nil {
+		return model.Setlist{}, err
 	}
 	if payload.Color == "" || !hexColorRegex.MatchString(payload.Color) {
 		return model.Setlist{}, ErrInvalidColor
@@ -91,8 +95,8 @@ func (s SetlistService) Update(ctx context.Context, id int, bandID int, payload 
 	}
 
 	if payload.Name != nil {
-		if *payload.Name == "" {
-			return model.Setlist{}, ErrSetlistNameRequired
+		if err := validateSetlistName(*payload.Name); err != nil {
+			return model.Setlist{}, err
 		}
 		setlist.Name = *payload.Name
 	}
@@ -243,8 +247,8 @@ func (s SetlistService) DeleteItem(ctx context.Context, itemID int, bandID int) 
 }
 
 func (s SetlistService) Duplicate(ctx context.Context, originalSetlistID int, bandID int, newName, newColor string) (model.Setlist, error) {
-	if newName == "" {
-		return model.Setlist{}, ErrSetlistNameRequired
+	if err := validateSetlistName(newName); err != nil {
+		return model.Setlist{}, err
 	}
 	if newColor == "" || !hexColorRegex.MatchString(newColor) {
 		return model.Setlist{}, ErrInvalidColor

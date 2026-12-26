@@ -36,9 +36,9 @@
             use:enhance
             class="mt-8 space-y-6 rounded-xl bg-white p-6 shadow-lg dark:bg-slate-800"
     >
-        <Input label="Titre de l'interlude" id="title" name="title" required />
+        <Input label="Titre de l'interlude" id="title" name="title" maxlength={255} required />
         <div class="grid grid-cols-1 gap-6 sm:grid-cols-2">
-            <Input label="Intervenant (optionnel)" id="speaker" name="speaker" placeholder="ex : Chanteur principal" />
+            <Input label="Intervenant (optionnel)" id="speaker" name="speaker" placeholder="ex : Chanteur principal" maxlength={100} />
             <div>
                 <label class="block text-sm font-medium leading-6 text-slate-900 dark:text-slate-200">
                     Durée (optionnelle)
