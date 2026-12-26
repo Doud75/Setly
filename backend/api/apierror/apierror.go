@@ -129,7 +129,15 @@ func ProviderAlreadyLinked() *AppError {
 }
 
 func LastLoginMethod() *AppError {
-	return NewUserError(ErrLastLoginMethod, "Définissez un mot de passe avant de délier Google : c'est votre seul moyen de connexion.", http.StatusConflict)
+	return NewUserError(ErrLastLoginMethod, "Définissez un mot de passe avant de délier Google : sans mot de passe, c'est Google qui confirme vos actions.", http.StatusConflict)
+}
+
+func OtherGoogleAccount() *AppError {
+	return NewUserError(ErrOtherGoogleAccount, "Ce n'est pas le compte Google lié à votre compte Setly.", http.StatusForbidden)
+}
+
+func GoogleConfirmationRequired() *AppError {
+	return NewUserError(ErrGoogleConfirmationRequired, "Confirmez d'abord avec Google. Une confirmation est valable 10 minutes, une seule fois.", http.StatusForbidden)
 }
 
 // LastPasskey : même refus que LastLoginMethod, pour une passkey.
@@ -205,6 +213,9 @@ const (
 	ErrLastLoginMethod       = "LAST_LOGIN_METHOD"
 	ErrInvalidEmailToken     = "INVALID_EMAIL_TOKEN"
 	ErrEmailTaken            = "EMAIL_TAKEN"
+
+	ErrOtherGoogleAccount         = "OTHER_GOOGLE_ACCOUNT"
+	ErrGoogleConfirmationRequired = "GOOGLE_CONFIRMATION_REQUIRED"
 
 	ErrPasskeyLoginFailed      = "PASSKEY_LOGIN_FAILED"
 	ErrInvalidPasskeyChallenge = "INVALID_PASSKEY_CHALLENGE"

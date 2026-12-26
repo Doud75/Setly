@@ -18,6 +18,12 @@ Les catégories utilisées sont : `Ajouté`, `Modifié`, `Déprécié`, `Retiré
   s'ajoutent, se renomment et se suppriment depuis « Mon Compte ». Désactivée tant que les variables
   `WEBAUTHN_*` ne sont pas renseignées ([#131](https://github.com/Doud75/Setly/issues/131)).
 
+### Sécurité
+
+- Un compte sans mot de passe doit repasser par Google pour définir un mot de passe, ajouter une passkey ou changer
+  son adresse email. Pour délier Google, il doit d'abord définir un mot de passe
+  ([#154](https://github.com/Doud75/Setly/issues/154)).
+
 ## [0.4.0] - 2026-12-26
 
 ### Ajouté

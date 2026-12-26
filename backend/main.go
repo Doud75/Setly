@@ -127,10 +127,9 @@ func newApp(cfg config.Config, redisClient *redis.Client, repos repositories) *h
 	})
 
 	identityService := service.IdentityService{
-		Users:           userService,
-		Identities:      repos.identities,
-		Redis:           redisClient,
-		PasskeysEnabled: passkeyService != nil,
+		Users:      userService,
+		Identities: repos.identities,
+		Redis:      redisClient,
 	}
 	if cfg.GoogleEnabled() {
 		identityService.Google = oauth.NewGoogleProvider(cfg.GoogleClientID, cfg.GoogleClientSecret, cfg.GoogleRedirectURL)
@@ -298,6 +297,8 @@ func newRouter(d routerDeps) *http.ServeMux {
 		mux.Handle("POST /api/auth/google/complete-signup", d.rateLimiter.LimitMiddleware(handler.Wrap(d.identityHandler.CompleteGoogleSignup)))
 		mux.Handle("POST /api/user/identities/google/start", d.authUserOnly(middleware.DenyPAT, handler.Wrap(d.identityHandler.StartGoogleLink)))
 		mux.Handle("POST /api/user/identities/google", d.authUserOnly(middleware.DenyPAT, handler.Wrap(d.identityHandler.LinkGoogle)))
+		mux.Handle("POST /api/user/identities/google/confirm/start", d.authUserOnly(middleware.DenyPAT, handler.Wrap(d.identityHandler.StartGoogleConfirmation)))
+		mux.Handle("POST /api/user/identities/google/confirm", d.authUserOnly(middleware.DenyPAT, handler.Wrap(d.identityHandler.ConfirmWithGoogle)))
 		mux.Handle("DELETE /api/user/identities/google", d.authUserOnly(middleware.DenyPAT, handler.Wrap(d.identityHandler.UnlinkGoogle)))
 	}
 

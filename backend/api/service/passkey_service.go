@@ -55,7 +55,7 @@ type PasskeyService struct {
 
 type BeginPasskeyPayload struct {
 	Name string `json:"name"`
-	PasswordConfirmationPayload
+	AccountConfirmationPayload
 }
 
 // PasskeyRequest est ce que l'appareil doit signer. Token retrouve le challenge : le
@@ -171,8 +171,8 @@ func (s *PasskeyService) List(ctx context.Context, userID int) ([]model.Passkey,
 	return s.Passkeys.ListByUserID(ctx, userID)
 }
 
-// BeginRegistration exige le mot de passe du compte, s'il en a un, avant de créer le
-// challenge. Le nom est vérifié ici aussi : le refuser après coup laisserait sur l'appareil
+// BeginRegistration exige le mot de passe du compte, ou une confirmation par Google, avant de
+// créer le challenge. Le nom est vérifié ici aussi : le refuser après coup laisserait sur l'appareil
 // une passkey inutilisable.
 func (s *PasskeyService) BeginRegistration(ctx context.Context, userID int, payload BeginPasskeyPayload) (*PasskeyRequest, error) {
 	if SanitizeString(payload.Name) == "" {
@@ -182,7 +182,7 @@ func (s *PasskeyService) BeginRegistration(ctx context.Context, userID int, payl
 	if err != nil {
 		return nil, err
 	}
-	account, err := confirmPassword(ctx, s.Users.UserRepo, s.Redis, userID, payload.CurrentPassword)
+	account, err := confirmAccount(ctx, s.Users.UserRepo, s.Redis, userID, ActionAddPasskey, payload.AccountConfirmationPayload)
 	if err != nil {
 		return nil, err
 	}

@@ -1,17 +1,23 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import Input from '$lib/components/ui/Input.svelte';
+	import GoogleConfirmation from './GoogleConfirmation.svelte';
 	import Button from '$lib/components/ui/Button.svelte';
 	import type { EmailStatus } from '$lib/types';
 
 	let {
 		status,
 		hasPassword,
+		googleEnabled,
+		isConfirmed,
 		message,
 		error
 	}: {
 		status: EmailStatus | null;
 		hasPassword: boolean;
+		googleEnabled: boolean;
+		/** Compte sans mot de passe qui vient de confirmer avec Google. */
+		isConfirmed: boolean;
 		message?: string;
 		error?: string;
 	} = $props();
@@ -85,23 +91,27 @@
 			</div>
 		{/if}
 
-		<form method="POST" action="?/saveEmail" class="mt-6 space-y-4 sm:max-w-xs" use:enhance={submitting}>
-			<Input
-				label={status.email || status.pending_email ? 'Nouvelle adresse email' : 'Votre adresse email'}
-				id="email_address"
-				name="email"
-				type="email"
-				autocomplete="email"
-				maxlength={254}
-				required
-			/>
-			{@render passwordField('email_current_password')}
-			<Button
-				isLoading={pendingAction === '?/saveEmail'}
-				disabled={pendingAction !== null}
-				autoWidth>Envoyer le lien de confirmation</Button
-			>
-		</form>
+		{#if hasPassword || isConfirmed}
+			<form method="POST" action="?/saveEmail" class="mt-6 space-y-4 sm:max-w-xs" use:enhance={submitting}>
+				<Input
+					label={status.email || status.pending_email ? 'Nouvelle adresse email' : 'Votre adresse email'}
+					id="email_address"
+					name="email"
+					type="email"
+					autocomplete="email"
+					maxlength={254}
+					required
+				/>
+				{@render passwordField('email_current_password')}
+				<Button
+					isLoading={pendingAction === '?/saveEmail'}
+					disabled={pendingAction !== null}
+					autoWidth>Envoyer le lien de confirmation</Button
+				>
+			</form>
+		{:else}
+			<GoogleConfirmation action="email" purpose="d'ajouter une adresse" {googleEnabled} />
+		{/if}
 
 		{#if status.email || status.pending_email}
 			<details class="mt-6 text-sm text-slate-700 dark:text-slate-200">

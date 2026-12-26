@@ -19,6 +19,7 @@ import (
 	"setlist/api/repository"
 	"setlist/api/repository/mocks"
 	"setlist/api/service"
+	"setlist/auth"
 	"setlist/cache"
 	"setlist/mailer"
 
@@ -94,7 +95,11 @@ func newEmailHandlerFixture(t *testing.T) *emailHandlerFixture {
 		},
 		ClientIP: func(*http.Request) string { return "203.0.113.1" },
 	}
-	f.users.EXPECT().FindUserByID(gomock.Any(), 1).Return(model.User{ID: 1, Username: "zoe"}, nil).AnyTimes()
+	hash, err := auth.HashPassword("Password123!")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.users.EXPECT().FindUserByID(gomock.Any(), 1).Return(model.User{ID: 1, Username: "zoe", PasswordHash: hash}, nil).AnyTimes()
 	log.SetOutput(&f.logs)
 	t.Cleanup(func() { log.SetOutput(os.Stderr) })
 	return f
@@ -130,17 +135,17 @@ func TestEmailHandler_Responses(t *testing.T) {
 	expect("deux emails", callAsUser(f.Get, ""), http.StatusOK, `{"email":"ancienne@exemple.test","pending_email":"zoe@exemple.test"}`)
 
 	f.emails.EXPECT().SavePending(gomock.Any(), 1, gomock.Any(), emailSessionIssuedAt).Return(nil).Times(2)
-	expect("ajout", callAsUser(f.Request, `{"email":"zoe@exemple.test","current_password":"x"}`), http.StatusCreated, `{"sent":true}`)
+	expect("ajout", callAsUser(f.Request, `{"email":"zoe@exemple.test","current_password":"Password123!"}`), http.StatusCreated, `{"sent":true}`)
 	if !strings.Contains(f.sender.sent[0].Body, "\nhttps://setly.test/confirm-email#") || strings.Contains(f.sender.sent[0].Body, "pirate") {
 		t.Errorf("message = %q", f.sender.sent[0].Body)
 	}
 	f.emails.EXPECT().RenewPending(gomock.Any(), 1, gomock.Any(), emailSessionIssuedAt).Return(nil)
 	expect("renvoi", callAsUser(f.Resend, ""), http.StatusCreated, `{"sent":true}`)
 	f.sender.err = mailer.ErrNotSent
-	expect("envoi impossible", callAsUser(f.Request, `{"email":"zoe@exemple.test"}`), http.StatusCreated, `{"sent":false}`)
+	expect("envoi impossible", callAsUser(f.Request, `{"email":"zoe@exemple.test","current_password":"Password123!"}`), http.StatusCreated, `{"sent":false}`)
 
 	f.emails.EXPECT().Remove(gomock.Any(), 1, emailSessionIssuedAt).Return(model.EmailChange{}, nil)
-	expect("retrait", callAsUser(f.Remove, `{"current_password":""}`), http.StatusNoContent, "")
+	expect("retrait", callAsUser(f.Remove, `{"current_password":"Password123!"}`), http.StatusNoContent, "")
 	f.emails.EXPECT().Confirm(gomock.Any(), gomock.Any()).Return(model.EmailChange{}, nil)
 	expect("confirmation", callAsUser(f.Confirm, `{"token":"T"}`), http.StatusNoContent, "")
 }
@@ -154,12 +159,12 @@ func TestEmailHandler_NothingSensitiveIsLogged(t *testing.T) {
 	for name, send := range map[string]func(f *emailHandlerFixture) *httptest.ResponseRecorder{
 		"enregistrement": func(f *emailHandlerFixture) *httptest.ResponseRecorder {
 			f.emails.EXPECT().SavePending(gomock.Any(), 1, gomock.Any(), gomock.Any()).Return(leaking)
-			return callAsUser(f.Request, `{"email":"`+email+`"}`)
+			return callAsUser(f.Request, `{"email":"`+email+`","current_password":"Password123!"}`)
 		},
 		"envoi": func(f *emailHandlerFixture) *httptest.ResponseRecorder {
 			f.sender.err = mailer.ErrNotSent
 			f.emails.EXPECT().SavePending(gomock.Any(), 1, gomock.Any(), gomock.Any()).Return(nil)
-			return callAsUser(f.Request, `{"email":"`+email+`"}`)
+			return callAsUser(f.Request, `{"email":"`+email+`","current_password":"Password123!"}`)
 		},
 		"lecture": func(f *emailHandlerFixture) *httptest.ResponseRecorder {
 			f.emails.EXPECT().GetStatus(gomock.Any(), 1).Return(model.EmailStatus{}, leaking)
@@ -171,7 +176,7 @@ func TestEmailHandler_NothingSensitiveIsLogged(t *testing.T) {
 		},
 		"retrait": func(f *emailHandlerFixture) *httptest.ResponseRecorder {
 			f.emails.EXPECT().Remove(gomock.Any(), 1, gomock.Any()).Return(model.EmailChange{}, leaking)
-			return callAsUser(f.Remove, `{}`)
+			return callAsUser(f.Remove, `{"current_password":"Password123!"}`)
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

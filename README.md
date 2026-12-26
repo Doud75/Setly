@@ -94,7 +94,7 @@ GOOGLE_REDIRECT_URL=http://localhost:4000/auth/google/callback
 
 Redis est nécessaire à cette connexion. En production, ces variables vont dans le `.env` du serveur, lu par le backend et le frontend.
 
-> Désactiver Google après coup bloque les comptes qui n'ont pas défini de mot de passe.
+> Désactiver Google après coup bloque les comptes qui n'ont pas défini de mot de passe. Ceux qui ont une passkey peuvent encore se connecter, mais plus définir de mot de passe.
 
 #### Envoi d'emails (facultatif)
 

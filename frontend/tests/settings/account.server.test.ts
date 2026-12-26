@@ -47,6 +47,7 @@ describe('load', () => {
             apiTokens: null,
             loginMethods: methods,
             googleEnabled: false,
+            confirmedAction: null,
             emailStatus: null,
             emailEnabled: false,
             passkeyEnabled: true,
@@ -202,5 +203,58 @@ describe('unlinkGoogle', () => {
     it('shows why the last login method is kept', async () => {
         const result = await run(actions.unlinkGoogle, async () => json(409, { error: 'Définissez un mot de passe' }));
         expect(result).toMatchObject({ status: 409, data: { unlinkError: 'Définissez un mot de passe' } });
+    });
+});
+
+describe('confirmation par Google', () => {
+    const jar = (action: string) =>
+        cookieJar({ google_confirmation: JSON.stringify({ action, token: 'CONFIRMATION' }) });
+    const passwords = { new_password: 'Password123!', confirm_password: 'Password123!' };
+    const required = () => json(403, { code: 'GOOGLE_CONFIRMATION_REQUIRED', error: 'Confirmez.' });
+    const bodyOf = (fetch: ReturnType<typeof vi.fn<FakeFetch>>) => JSON.parse(String(fetch.mock.calls[0][1]?.body));
+
+    it("la page n'en connaît que l'action", async () => {
+        const data = await run(load, async () => json(500, {}), {}, jar('email'));
+        expect(data).toMatchObject({ confirmedAction: 'email' });
+        expect(JSON.stringify(data)).not.toContain('CONFIRMATION');
+    });
+
+    it('définit le premier mot de passe avec elle, puis l’oublie', async () => {
+        const cookies = jar('password');
+        const fetch = vi.fn<FakeFetch>(async () => json(200, { session: null }));
+        await expect(run(actions.setPassword, fetch, passwords, cookies)).rejects.toMatchObject({ status: 303 });
+        expect(bodyOf(fetch)).toMatchObject({ new_password: 'Password123!', google_confirmation: 'CONFIRMATION' });
+        expect(cookies.values).not.toHaveProperty('google_confirmation');
+    });
+
+    it('la garde quand le nouveau mot de passe est refusé', async () => {
+        const cookies = jar('password');
+        const refused = async () => json(400, { code: 'VALIDATION_FAILED', error: 'Trop court.' });
+        expect(await run(actions.setPassword, refused, passwords, cookies)).toMatchObject({
+            data: { error: 'Trop court.', confirmationNeeded: false }
+        });
+        expect(cookies.values).toHaveProperty('google_confirmation');
+    });
+
+    it.each([
+        ['password', actions.setPassword, passwords],
+        ['email', actions.saveEmail, { email: 'zoe@exemple.test' }]
+    ])('redemande de confirmer après un refus (%s)', async (action, handler, fields) => {
+        const cookies = jar(action);
+        const fetch = vi.fn<FakeFetch>(async () => required());
+        expect(await run(handler, fetch, fields, cookies)).toMatchObject({
+            status: 403,
+            data: { confirmationNeeded: true }
+        });
+        expect(bodyOf(fetch)).toHaveProperty('google_confirmation', 'CONFIRMATION');
+        expect(cookies.values).not.toHaveProperty('google_confirmation');
+    });
+
+    it("n'utilise pas celle d'une autre action", async () => {
+        const cookies = jar('passkey');
+        const fetch = vi.fn<FakeFetch>(async () => json(201, { sent: true }));
+        await run(actions.saveEmail, fetch, { email: 'zoe@exemple.test' }, cookies);
+        expect(bodyOf(fetch)).not.toHaveProperty('google_confirmation');
+        expect(cookies.values).toHaveProperty('google_confirmation');
     });
 });

@@ -25,7 +25,7 @@ type UserIdentityRepository interface {
 	ListByUserID(ctx context.Context, userID int) ([]model.UserIdentity, error)
 	CreateUserWithIdentity(ctx context.Context, username string, identity model.ExternalIdentity) (model.User, error)
 	Link(ctx context.Context, userID int, identity model.ExternalIdentity, sessionIssuedAt time.Time) error
-	Unlink(ctx context.Context, userID int, provider string, passkeysUsable bool) error
+	Unlink(ctx context.Context, userID int, provider string) error
 }
 
 type PgUserIdentityRepository struct {
@@ -121,10 +121,9 @@ func insertIdentity(ctx context.Context, tx pgx.Tx, userID int, identity model.E
 	return err
 }
 
-// Unlink verrouille le compte et vérifie qu'il lui reste un moyen de connexion. Voir
-// lockAccount. passkeysUsable indique si les passkeys permettent de se connecter : elles ne
-// comptent pas quand elles sont désactivées.
-func (r *PgUserIdentityRepository) Unlink(ctx context.Context, userID int, provider string, passkeysUsable bool) error {
+// Unlink refuse un compte sans mot de passe, même s'il a une passkey : l'identité liée sert à
+// confirmer ses actions sensibles. La remplacer suffirait sinon à les autoriser.
+func (r *PgUserIdentityRepository) Unlink(ctx context.Context, userID int, provider string) error {
 	tx, err := r.DB.Begin(ctx)
 	if err != nil {
 		return err
@@ -147,9 +146,7 @@ func (r *PgUserIdentityRepository) Unlink(ctx context.Context, userID int, provi
 		return ErrIdentityNotFound
 	}
 	if !hasPassword {
-		if err := requireOtherLoginMethod(ctx, tx, userID, true, passkeysUsable); err != nil {
-			return err
-		}
+		return ErrLastLoginMethod
 	}
 	return tx.Commit(ctx)
 }

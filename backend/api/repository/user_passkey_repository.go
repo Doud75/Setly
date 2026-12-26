@@ -193,7 +193,7 @@ func (r *PgUserPasskeyRepository) Delete(ctx context.Context, userID, passkeyID 
 		return ErrPasskeyNotFound
 	}
 	if !hasPassword {
-		if err := requireOtherLoginMethod(ctx, tx, userID, identitiesUsable, true); err != nil {
+		if err := requireOtherLoginMethod(ctx, tx, userID, identitiesUsable); err != nil {
 			return err
 		}
 	}
@@ -210,12 +210,12 @@ func lockAccount(ctx context.Context, tx pgx.Tx, userID int) (hasPassword bool, 
 
 // requireOtherLoginMethod s'appelle après la suppression, sous lockAccount, pour un compte
 // sans mot de passe. Un moyen de connexion que la configuration désactive ne compte pas.
-func requireOtherLoginMethod(ctx context.Context, tx pgx.Tx, userID int, identitiesUsable, passkeysUsable bool) error {
+func requireOtherLoginMethod(ctx context.Context, tx pgx.Tx, userID int, identitiesUsable bool) error {
 	var remains bool
 	query := `
 		SELECT ($2 AND EXISTS(SELECT 1 FROM user_identities WHERE user_id = $1))
-		    OR ($3 AND EXISTS(SELECT 1 FROM user_passkeys WHERE user_id = $1))`
-	if err := tx.QueryRow(ctx, query, userID, identitiesUsable, passkeysUsable).Scan(&remains); err != nil {
+		    OR EXISTS(SELECT 1 FROM user_passkeys WHERE user_id = $1)`
+	if err := tx.QueryRow(ctx, query, userID, identitiesUsable).Scan(&remains); err != nil {
 		return err
 	}
 	if !remains {

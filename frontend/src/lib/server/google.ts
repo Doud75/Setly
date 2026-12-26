@@ -1,4 +1,5 @@
 import { env } from '$env/dynamic/private';
+import { CONFIRMED_ACTIONS, type ConfirmedAction } from '$lib/confirmedAction';
 import type { GoogleResult } from '$lib/googleMessages';
 import { jsonCookie } from '$lib/server/jsonCookie';
 
@@ -6,12 +7,14 @@ import { jsonCookie } from '$lib/server/jsonCookie';
 // sécurité : après une expiration, on sait encore où renvoyer l'utilisateur.
 const MAX_AGE = 60 * 60;
 
-export type GoogleMode = 'login' | 'link';
+export type GoogleMode = 'login' | 'link' | 'confirm';
 
 /** Passage par Google en cours. Lié au navigateur par un cookie `httpOnly`. */
 export type PendingGoogle = {
 	state: string;
 	mode: GoogleMode;
+	/** Action à confirmer, avec le mode `confirm`. */
+	action?: ConfirmedAction;
 	/** Page de départ, où revenir en cas de refus. */
 	from: string;
 	redirectTo: string;
@@ -44,6 +47,12 @@ export function withGoogleResult(path: string, result: GoogleResult, redirectTo 
 	return `${path}?${params}`;
 }
 
+/** Section du compte où l'action se fait. `result` est absent quand la confirmation a réussi. */
+export function confirmationPage(action: ConfirmedAction, result?: GoogleResult): string {
+	const query = result ? `?${new URLSearchParams({ google: result, action })}` : '';
+	return `/settings/account${query}#${CONFIRMED_ACTIONS[action]}`;
+}
+
 /** Traduit une réponse d'erreur du backend. Tout ce qui n'est pas prévu est une panne. */
 export async function googleFailure(response: Response): Promise<GoogleResult> {
 	const code = (await response.json().catch(() => null))?.code;
@@ -62,6 +71,8 @@ export async function googleFailure(response: Response): Promise<GoogleResult> {
 			return 'taken';
 		case 'PROVIDER_ALREADY_LINKED':
 			return 'already';
+		case 'OTHER_GOOGLE_ACCOUNT':
+			return 'other';
 		case 'FORBIDDEN':
 			return 'account';
 		case 'UNAUTHORIZED':

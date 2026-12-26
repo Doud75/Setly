@@ -32,6 +32,8 @@ func mapUserError(err error, operation string) error {
 		return apierror.InvalidCredentials()
 	case errors.Is(err, service.ErrWrongCurrentPassword):
 		return apierror.WrongCurrentPassword()
+	case errors.Is(err, service.ErrGoogleConfirmationRequired):
+		return apierror.GoogleConfirmationRequired()
 	case errors.Is(err, service.ErrTooManyAttempts):
 		return apierror.TooManyPasswordAttempts()
 	case errors.Is(err, service.ErrUserNotFound):

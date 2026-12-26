@@ -4,6 +4,7 @@
 	import { invalidateAll } from '$app/navigation';
 	import Button from '$lib/components/ui/Button.svelte';
 	import Input from '$lib/components/ui/Input.svelte';
+	import GoogleConfirmation from '$lib/components/account/GoogleConfirmation.svelte';
 	import DeletePasskeyForm from '$lib/components/account/DeletePasskeyForm.svelte';
 	import RenamePasskeyForm from '$lib/components/account/RenamePasskeyForm.svelte';
 	import { addErrorMessage, addPasskey, deviceName, isCancelled, PasskeyError } from '$lib/passkey';
@@ -15,12 +16,16 @@
 	let {
 		passkeys,
 		hasPassword,
+		googleEnabled,
+		isConfirmed,
 		isDeletable,
 		message,
 		error
 	}: {
 		passkeys: Passkey[] | null;
 		hasPassword: boolean;
+		googleEnabled: boolean;
+		isConfirmed: boolean;
 		isDeletable: boolean;
 		message?: string;
 		error?: string;
@@ -57,11 +62,12 @@
 				added = { notice: "Ajout interrompu : aucune passkey n'a été ajoutée." };
 			} else {
 				added = { error: addErrorMessage(reason) };
-				// Session expirée : le rechargement la renouvelle ou mène à la connexion.
-				if (reason instanceof PasskeyError && ['SESSION_OUTDATED', 'UNAUTHORIZED'].includes(reason.code ?? '')) {
-					await invalidateAll();
-				}
 			}
+			// La confirmation par Google ne sert qu'une fois, même après une annulation. Session
+			// expirée : le rechargement la renouvelle ou mène à la connexion.
+			const isOutdated =
+				reason instanceof PasskeyError && ['SESSION_OUTDATED', 'UNAUTHORIZED'].includes(reason.code ?? '');
+			if (!hasPassword || isOutdated) await invalidateAll();
 		} finally {
 			password = '';
 			isAdding = false;
@@ -143,6 +149,8 @@
 		<p class="mt-4 text-sm text-slate-500 dark:text-slate-400">
 			Vous avez {MAX_PASSKEYS} passkeys, le maximum. Supprimez-en une pour en ajouter une autre.
 		</p>
+	{:else if supported && passkeys && !hasPassword && !isConfirmed}
+		<GoogleConfirmation action="passkey" purpose="d'ajouter une passkey" {googleEnabled} />
 	{:else if supported && passkeys}
 		<form onsubmit={add} class="mt-6 space-y-4 sm:max-w-xs">
 			<Input

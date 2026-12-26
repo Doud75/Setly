@@ -542,7 +542,7 @@
                 "password"
               ]
             },
-            "description": "Le mot de passe actuel est vérifié ; le nouveau ne peut pas être vide. Un compte sans mot de passe omet `current_password`.\n\nToutes les sessions du compte sont fermées et ses tokens d'accès révoqués. Avec un `refresh_token` valide de ce compte, la réponse contient la nouvelle session (`session`) et le script de test met à jour `token` et `refreshToken`. Sinon `session` vaut `null` : relance **Connexion**. Les routes de compte et de groupe fermées aux tokens d'accès personnels refusent ensuite les anciens JWT (`401`, code `SESSION_OUTDATED`).\n\n⚠️ Si tu lances cette requête, pense à mettre à jour la variable `password`.",
+            "description": "Le mot de passe actuel est vérifié ; le nouveau ne peut pas être vide. Un compte sans mot de passe envoie `google_confirmation` (action `password`) à la place de `current_password` : `403` si elle est absente, expirée ou déjà utilisée.\n\nToutes les sessions du compte sont fermées et ses tokens d'accès révoqués. Avec un `refresh_token` valide de ce compte, la réponse contient la nouvelle session (`session`) et le script de test met à jour `token` et `refreshToken`. Sinon `session` vaut `null` : relance **Connexion**. Les routes de compte et de groupe fermées aux tokens d'accès personnels refusent ensuite les anciens JWT (`401`, code `SESSION_OUTDATED`).\n\n⚠️ Si tu lances cette requête, pense à mettre à jour la variable `password`.",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"current_password\": \"{{password}}\",\n  \"new_password\": \"nouveauMotDePasse123\",\n  \"refresh_token\": \"{{refreshToken}}\"\n}",
@@ -735,6 +735,79 @@
           "response": []
         },
         {
+          "name": "Google : départ d'une confirmation",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/user/identities/google/confirm/start",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "user",
+                "identities",
+                "google",
+                "confirm",
+                "start"
+              ]
+            },
+            "description": "Pour un compte sans mot de passe. `action` : `password`, `passkey` ou `email`. `404` si Google n'est pas configuré.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"action\": \"password\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Google : confirmer une action",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/user/identities/google/confirm",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "user",
+                "identities",
+                "google",
+                "confirm"
+              ]
+            },
+            "description": "Retourne `confirmation_token`, valable 10 minutes, une seule fois, pour l'action demandée au départ. Le joindre à l'action dans `google_confirmation`. `403` si ce n'est pas le compte Google lié.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"\",\n  \"state\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
           "name": "Google : délier",
           "request": {
             "method": "DELETE",
@@ -756,7 +829,7 @@
                 "google"
               ]
             },
-            "description": "`204`. `409` si c'est le dernier moyen de connexion du compte. `404` si Google n'est pas configuré. Le mot de passe actuel est exigé si le compte en a un : `401` s'il est faux, `429` après 5 échecs en 15 minutes.",
+            "description": "`204`. `409` si le compte n'a pas de mot de passe. `404` si Google n'est pas configuré. Le mot de passe actuel est exigé : `401` s'il est faux, `429` après 5 échecs en 15 minutes.",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"current_password\": \"{{password}}\"\n}",
@@ -810,7 +883,7 @@
                 "email"
               ]
             },
-            "description": "`201` avec `sent` : `false` si l'envoi a échoué, la demande étant quand même enregistrée. La réponse ne dit pas si l'adresse est déjà utilisée. `429` au-delà des limites d'envoi, sauf celle par destinataire : la réponse est alors la même, mais aucun email ne part et la demande précédente reste valable. La réponse prend au moins 2 secondes. Le mot de passe actuel est exigé si le compte en a un : `401` s'il est faux, `429` après 5 échecs en 15 minutes. `404` si l'envoi d'emails n'est pas configuré.",
+            "description": "`201` avec `sent` : `false` si l'envoi a échoué, la demande étant quand même enregistrée. La réponse ne dit pas si l'adresse est déjà utilisée. `429` au-delà des limites d'envoi, sauf celle par destinataire : la réponse est alors la même, mais aucun email ne part et la demande précédente reste valable. La réponse prend au moins 2 secondes. Le mot de passe actuel est exigé si le compte en a un : `401` s'il est faux, `429` après 5 échecs en 15 minutes. `404` si l'envoi d'emails n'est pas configuré. Sans mot de passe, joindre `google_confirmation` (action `email`) : `403` si elle est absente, expirée ou déjà utilisée.",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"email\": \"\",\n  \"current_password\": \"{{password}}\"\n}",
@@ -901,7 +974,7 @@
                 "begin"
               ]
             },
-            "description": "Retourne `token` et `options` (WebAuthn), valables 5 minutes, une seule fois et pour ce compte. Le mot de passe actuel est exigé si le compte en a un : `401` s'il est faux, `429` après 5 échecs en 15 minutes. `409` à partir de 10 passkeys. `404` si les passkeys ne sont pas configurées.",
+            "description": "Retourne `token` et `options` (WebAuthn), valables 5 minutes, une seule fois et pour ce compte. Le mot de passe actuel est exigé si le compte en a un : `401` s'il est faux, `429` après 5 échecs en 15 minutes. Sans mot de passe, joindre `google_confirmation` (action `passkey`) : `403` si elle est absente, expirée ou déjà utilisée. `409` à partir de 10 passkeys. `404` si les passkeys ne sont pas configurées.",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"name\": \"Mon téléphone\",\n  \"current_password\": \"{{password}}\"\n}",

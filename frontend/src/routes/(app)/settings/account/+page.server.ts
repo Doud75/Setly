@@ -4,6 +4,12 @@ import type { ApiToken, CreatedApiToken, EmailStatus, LoginMethods, Passkey } fr
 import { requireCurrentSession, withCurrentSession } from '$lib/server/currentSession';
 import { isGoogleEnabled } from '$lib/server/google';
 import { clearSessionCookies, setSessionCookies, type SessionResponse } from '$lib/server/session';
+import {
+    confirmationFor,
+    CONFIRMATION_REQUIRED,
+    forgetUsedConfirmation,
+    googleConfirmation
+} from '$lib/server/googleConfirmation';
 import { validateEmail } from '$lib/validation';
 
 const EXPIRATIONS: Record<string, number | null> = { '30': 30, '90': 90, '365': 365, never: null };
@@ -58,10 +64,15 @@ async function callEmailApi(fetch: typeof globalThis.fetch, { path, method, body
         if (response.status === 204) return { result: null };
         const result = await response.json().catch(() => null);
         if (response.ok) return { result };
-        return { failure: fail(response.status, { emailError: String(result?.error || ACTION_ERROR) }) };
+        return {
+            failure: fail(response.status, {
+                emailError: String(result?.error || ACTION_ERROR),
+                confirmationNeeded: result?.code === CONFIRMATION_REQUIRED
+            })
+        };
     } catch (e) {
         console.error('Failed to update the email:', e);
-        return { failure: fail(500, { emailError: ACTION_ERROR }) };
+        return { failure: fail(500, { emailError: ACTION_ERROR, confirmationNeeded: false }) };
     }
 }
 
@@ -103,7 +114,7 @@ function emailRequested(result: { sent?: boolean } | null) {
         : { emailError: "L'email n'a pas pu être envoyé. Vérifiez l'adresse, puis renvoyez-le." };
 }
 
-export const load: PageServerLoad = async ({ fetch, url, locals }) => {
+export const load: PageServerLoad = async ({ fetch, url, locals, cookies }) => {
     // Une navigation côté client ne relance pas le layout, qui fait le même contrôle.
     if (!locals.user) throw redirect(303, '/login');
 
@@ -123,6 +134,8 @@ export const load: PageServerLoad = async ({ fetch, url, locals }) => {
         emailStatus,
         emailEnabled,
         googleEnabled: isGoogleEnabled(),
+        // L'action seulement : le token reste côté serveur.
+        confirmedAction: googleConfirmation.get(cookies)?.action ?? null,
         passkeyEnabled: passkeys.enabled,
         passkeys: passkeys.list
     };
@@ -164,7 +177,7 @@ export const actions = requireCurrentSession({
         return finishPasswordChange(response, cookies);
     },
 
-    // Compte créé avec Google. Le backend refuse si un mot de passe existe déjà.
+    // Compte créé avec Google, qui vient de le confirmer. Le backend refuse si un mot de passe existe déjà.
     setPassword: async ({ request, fetch, cookies }) => {
         const data = await request.formData();
         const newPassword = data.get('new_password');
@@ -180,17 +193,26 @@ export const actions = requireCurrentSession({
         const response = await fetch('/api/user/password', {
             method: 'PUT',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ new_password: newPassword, refresh_token: cookies.get('refresh_token') })
+            body: JSON.stringify({
+                new_password: newPassword,
+                refresh_token: cookies.get('refresh_token'),
+                ...confirmationFor(cookies, 'password')
+            })
         });
 
         if (!response.ok) {
             const result = await response.json().catch(() => null);
+            forgetUsedConfirmation(cookies, 'password', { ok: false, code: result?.code });
             if (result?.code === 'WRONG_CURRENT_PASSWORD') {
                 return fail(409, { error: 'Votre compte a déjà un mot de passe. Rechargez la page.' });
             }
-            return fail(response.status, { error: result?.error || 'Une erreur est survenue.' });
+            return fail(response.status, {
+                error: result?.error || 'Une erreur est survenue.',
+                confirmationNeeded: result?.code === CONFIRMATION_REQUIRED
+            });
         }
 
+        forgetUsedConfirmation(cookies, 'password', { ok: true });
         return finishPasswordChange(response, cookies);
     },
 
@@ -237,7 +259,7 @@ export const actions = requireCurrentSession({
         );
     },
 
-    saveEmail: async ({ request, fetch }) => {
+    saveEmail: async ({ request, fetch, cookies }) => {
         const data = await request.formData();
         const email = String(data.get('email') ?? '').trim();
         const validation = validateEmail(email);
@@ -246,7 +268,15 @@ export const actions = requireCurrentSession({
         const { failure, result } = await callEmailApi(fetch, {
             path: '/api/user/email',
             method: 'PUT',
-            body: { email, current_password: data.get('current_password') ?? '' }
+            body: {
+                email,
+                current_password: data.get('current_password') ?? '',
+                ...confirmationFor(cookies, 'email')
+            }
+        });
+        forgetUsedConfirmation(cookies, 'email', {
+            ok: !failure,
+            code: failure?.data.confirmationNeeded ? CONFIRMATION_REQUIRED : undefined
         });
         return failure ?? emailRequested(result);
     },

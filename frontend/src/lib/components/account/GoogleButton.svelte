@@ -1,15 +1,19 @@
 <script lang="ts">
 	import { page } from '$app/state';
+	import type { ConfirmedAction } from '$lib/confirmedAction';
 	import Input from '$lib/components/ui/Input.svelte';
 
 	let {
 		label = 'Continuer avec Google',
 		mode = 'login',
+		action,
 		redirectTo,
 		askPassword = false
 	}: {
 		label?: string;
-		mode?: 'login' | 'link';
+		mode?: 'login' | 'link' | 'confirm';
+		/** Action à confirmer, avec le mode `confirm`. */
+		action?: ConfirmedAction;
 		redirectTo?: string;
 		askPassword?: boolean;
 	} = $props();
@@ -18,6 +22,9 @@
 <form method="POST" action="/auth/google" class="space-y-4">
 	<input type="hidden" name="mode" value={mode} />
 	<input type="hidden" name="from" value={page.url.pathname} />
+	{#if action}
+		<input type="hidden" name="action" value={action} />
+	{/if}
 	{#if redirectTo}
 		<input type="hidden" name="redirectTo" value={redirectTo} />
 	{/if}

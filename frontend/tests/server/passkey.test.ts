@@ -80,6 +80,43 @@ describe('demande de challenge', () => {
 		expect(sentBody(event)).toEqual({ name: 'Mac', current_password: 'secret' });
 	});
 
+	describe('confirmation par Google', () => {
+		const confirmed = (action: string) =>
+			cookieJar({ google_confirmation: JSON.stringify({ action, token: 'CONFIRMATION' }) });
+
+		it("la joint à l'ajout et l'oublie, sans la montrer à la page", async () => {
+			const { jar, values } = confirmed('passkey');
+			const event = eventWith({ name: 'Mac' }, started(), jar);
+			const body = await (await call(beginRegistration, event)).text();
+			expect(sentBody(event)).toEqual({
+				name: 'Mac',
+				current_password: '',
+				google_confirmation: 'CONFIRMATION'
+			});
+			expect(body).not.toContain('CONFIRMATION');
+			expect(values.has('google_confirmation')).toBe(false);
+		});
+
+		it("n'utilise pas celle d'une autre action", async () => {
+			const { jar, values } = confirmed('email');
+			const event = eventWith({}, started(), jar);
+			await call(beginRegistration, event);
+			expect(sentBody(event)).not.toHaveProperty('google_confirmation');
+			expect(values.has('google_confirmation')).toBe(true);
+		});
+
+		it.each([
+			['GOOGLE_CONFIRMATION_REQUIRED', 403, false],
+			['SERVICE_UNAVAILABLE', 503, true]
+		])('après %s', async (code, status, kept) => {
+			const { jar, values } = confirmed('passkey');
+			const response = Response.json({ code, error: 'x' }, { status });
+			const answer = await call(beginRegistration, eventWith({}, response, jar));
+			expect(await answer.json()).toEqual({ code, error: 'x' });
+			expect(values.has('google_confirmation')).toBe(kept);
+		});
+	});
+
 	it('mauvais mot de passe : retourne le refus, sans cookie', async () => {
 		const { jar, values } = cookieJar();
 		const refusal = { error: 'Mot de passe incorrect.', code: 'WRONG_CURRENT_PASSWORD' };

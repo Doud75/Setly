@@ -89,6 +89,12 @@ func (f *emailFixture) withoutPassword() {
 	f.users.EXPECT().FindUserByID(gomock.Any(), 1).Return(model.User{ID: 1, Username: "zoe"}, nil).AnyTimes()
 }
 
+func (f *emailFixture) anyAccountWithoutPassword() {
+	f.users.EXPECT().FindUserByID(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, id int) (model.User, error) {
+		return model.User{ID: id, Username: "zoe"}, nil
+	}).AnyTimes()
+}
+
 func (f *emailFixture) withPassword(t *testing.T) {
 	t.Helper()
 	hash, err := hashPasswordForTest("Password123!")
@@ -106,7 +112,17 @@ func (f *emailFixture) runBackground() {
 }
 
 func emailPayload(email, password string) EmailPayload {
-	return EmailPayload{Email: email, PasswordConfirmationPayload: PasswordConfirmationPayload{password}}
+	return EmailPayload{Email: email, AccountConfirmationPayload: AccountConfirmationPayload{PasswordConfirmationPayload: PasswordConfirmationPayload{password}}}
+}
+
+// confirmed remplace le passage par Google d'un compte sans mot de passe.
+func (f *emailFixture) confirmed(t *testing.T, userID int, email string) EmailPayload {
+	t.Helper()
+	token, err := storeGoogleConfirmation(context.Background(), f.Redis, googleConfirmation{UserID: userID, Action: ActionChangeEmail})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return EmailPayload{Email: email, AccountConfirmationPayload: AccountConfirmationPayload{GoogleConfirmation: token}}
 }
 
 // tokenOf extrait le token du lien, seul dans le fragment.
@@ -200,7 +216,7 @@ func TestEmailService_RequestRefused(t *testing.T) {
 		f := newEmailFixture(t)
 		f.withoutPassword()
 		f.emails.EXPECT().SavePending(ctx, 1, gomock.Any(), gomock.Any()).Return(repository.ErrSessionOutdated)
-		if _, err := f.Request(ctx, requester, emailPayload(zoeEmail, "")); !errors.Is(err, repository.ErrSessionOutdated) {
+		if _, err := f.Request(ctx, requester, f.confirmed(t, 1, zoeEmail)); !errors.Is(err, repository.ErrSessionOutdated) {
 			t.Errorf("erreur = %v", err)
 		}
 		if len(f.sender.sent) != 0 {
@@ -210,8 +226,9 @@ func TestEmailService_RequestRefused(t *testing.T) {
 	t.Run("sans Redis", func(t *testing.T) {
 		f := newEmailFixture(t)
 		f.withoutPassword()
+		payload := f.confirmed(t, 1, zoeEmail)
 		f.redis.Close()
-		if _, err := f.Request(ctx, requester, emailPayload(zoeEmail, "")); !errors.Is(err, cache.ErrUnavailable) {
+		if _, err := f.Request(ctx, requester, payload); !errors.Is(err, cache.ErrUnavailable) {
 			t.Errorf("erreur = %v", err)
 		}
 	})
@@ -223,7 +240,7 @@ func TestEmailService_AccountWithoutPassword(t *testing.T) {
 	ctx := context.Background()
 	f.emails.EXPECT().SavePending(ctx, 1, gomock.Any(), gomock.Any()).Return(nil)
 	f.emails.EXPECT().Remove(ctx, 1, gomock.Any()).Return(model.EmailChange{UserID: 1}, nil)
-	if response, err := f.Request(ctx, requester, emailPayload(zoeEmail, "")); err != nil || !response.Sent {
+	if response, err := f.Request(ctx, requester, f.confirmed(t, 1, zoeEmail)); err != nil || !response.Sent {
 		t.Errorf("ajout: %+v, %v", response, err)
 	}
 	if err := f.Remove(ctx, 1, requester.SessionIssuedAt, noPassword); err != nil {
@@ -289,25 +306,25 @@ func TestEmailService_Limits(t *testing.T) {
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
 			f := newEmailFixture(t)
-			f.users.EXPECT().FindUserByID(ctx, gomock.Any()).Return(model.User{Username: "zoe"}, nil).AnyTimes()
+			f.anyAccountWithoutPassword()
 			// Une demande refusée ne touche pas à la précédente : pas un appel de plus.
 			f.emails.EXPECT().SavePending(ctx, gomock.Any(), gomock.Any(), gomock.Any()).Return(nil).Times(tt.max + 1)
 
 			for i := range tt.max {
 				by, email := tt.request(i)
-				if _, err := f.Request(ctx, by, emailPayload(email, "")); err != nil {
+				if _, err := f.Request(ctx, by, f.confirmed(t, by.UserID, email)); err != nil {
 					t.Fatalf("demande %d: %v", i+1, err)
 				}
 			}
 			by, email := tt.request(tt.max)
-			if _, err := f.Request(ctx, by, emailPayload(email, "")); !errors.Is(err, ErrTooManyEmails) {
+			if _, err := f.Request(ctx, by, f.confirmed(t, by.UserID, email)); !errors.Is(err, ErrTooManyEmails) {
 				t.Errorf("au-delà de la limite: %v", err)
 			}
 			if len(f.sender.sent) != tt.max || len(f.sender.rehearsed) != 0 {
 				t.Errorf("envois = %d, attendu %d ; simulés = %v", len(f.sender.sent), tt.max, f.sender.rehearsed)
 			}
 			f.redis.FastForward(tt.window + time.Second)
-			if _, err := f.Request(ctx, by, emailPayload(email, "")); err != nil {
+			if _, err := f.Request(ctx, by, f.confirmed(t, by.UserID, email)); err != nil {
 				t.Errorf("après la fenêtre: %v", err)
 			}
 		})
@@ -332,11 +349,11 @@ func TestEmailService_Limits(t *testing.T) {
 
 func TestEmailService_TotalLimitIsLoggedOnce(t *testing.T) {
 	f := newEmailFixture(t)
-	f.users.EXPECT().FindUserByID(gomock.Any(), gomock.Any()).Return(model.User{Username: "zoe"}, nil).AnyTimes()
+	f.anyAccountWithoutPassword()
 	f.redis.Set("email:sends:total:"+sha256Hex(""), "200")
 	for i := range 3 {
 		by := EmailRequester{UserID: i + 1, IP: fmt.Sprintf("203.0.113.%d", i)}
-		if _, err := f.Request(context.Background(), by, emailPayload(zoeEmail, "")); !errors.Is(err, ErrTooManyEmails) {
+		if _, err := f.Request(context.Background(), by, f.confirmed(t, by.UserID, zoeEmail)); !errors.Is(err, ErrTooManyEmails) {
 			t.Errorf("erreur = %v", err)
 		}
 	}
@@ -350,12 +367,12 @@ func TestEmailService_TotalLimitIsLoggedOnce(t *testing.T) {
 func TestEmailService_RecipientLimitIsSilent(t *testing.T) {
 	ctx := context.Background()
 	f := newEmailFixture(t)
-	f.users.EXPECT().FindUserByID(ctx, gomock.Any()).Return(model.User{Username: "zoe"}, nil).AnyTimes()
+	f.anyAccountWithoutPassword()
 	// gomock échoue si la limite atteinte n'empêche pas de toucher à la demande précédente.
 	f.emails.EXPECT().SavePending(ctx, gomock.Any(), gomock.Any(), gomock.Any()).Return(nil).Times(11)
 	request := func(i int, email string) EmailRequestResponse {
 		t.Helper()
-		response, err := f.Request(ctx, EmailRequester{UserID: i + 1, IP: fmt.Sprintf("203.0.113.%d", i)}, emailPayload(email, ""))
+		response, err := f.Request(ctx, EmailRequester{UserID: i + 1, IP: fmt.Sprintf("203.0.113.%d", i)}, f.confirmed(t, i+1, email))
 		if err != nil {
 			t.Fatalf("demande %d: %v", i+1, err)
 		}
@@ -414,7 +431,7 @@ func TestEmailService_VisibleLimitsComeFirst(t *testing.T) {
 		f.withoutPassword()
 		f.redis.Set("email:sends:"+limit, "200")
 		f.redis.Set("email:sends:recipient:"+sha256Hex(strings.ToLower(zoeEmail)), "10")
-		if _, err := f.Request(context.Background(), requester, emailPayload(zoeEmail, "")); !errors.Is(err, ErrTooManyEmails) {
+		if _, err := f.Request(context.Background(), requester, f.confirmed(t, 1, zoeEmail)); !errors.Is(err, ErrTooManyEmails) {
 			t.Errorf("%s: %v", limit, err)
 		}
 	}
@@ -555,7 +572,7 @@ func TestEmailService_SendFailure(t *testing.T) {
 	f.emails.EXPECT().SavePending(ctx, 1, gomock.Any(), gomock.Any()).Return(nil)
 	f.emails.EXPECT().Confirm(ctx, gomock.Any()).Return(model.EmailChange{UserID: 1, Username: "zoe", PreviousEmail: oldEmail}, nil)
 
-	response, err := f.Request(ctx, requester, emailPayload(zoeEmail, ""))
+	response, err := f.Request(ctx, requester, f.confirmed(t, 1, zoeEmail))
 	if err != nil || response.Sent {
 		t.Errorf("%+v, %v", response, err)
 	}

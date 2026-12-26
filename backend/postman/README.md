@@ -1,6 +1,6 @@
 # Collection Postman — API Setly
 
-`setly.postman_collection.json` couvre les **64 routes** exposées par `backend/main.go`
+`setly.postman_collection.json` couvre les **66 routes** exposées par `backend/main.go`
 (collection Postman v2.1, importable aussi dans Insomnia, Bruno ou Hoppscotch).
 
 ## Importer

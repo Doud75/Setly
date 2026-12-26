@@ -199,6 +199,41 @@ describe('départ vers Google', () => {
 		expect(values.size).toBe(0);
 	});
 
+	it('demande une confirmation pour une action', async () => {
+		const { jar, values } = cookieJar();
+		const fields = { mode: 'confirm', action: 'passkey', from: '/join/abc' };
+		const event = fakeEvent({ cookies: jar, fields, response: started(), locals: { user } });
+		expect(await redirectOf(start, event)).toBe('https://google.test/auth');
+		expect(event.fetch).toHaveBeenCalledWith(
+			'/api/user/identities/google/confirm/start',
+			expect.objectContaining({ body: '{"action":"passkey"}' })
+		);
+		expect(JSON.parse(values.get('google_oauth')!)).toMatchObject({
+			mode: 'confirm',
+			action: 'passkey',
+			from: '/settings/account'
+		});
+	});
+
+	it('refuse une confirmation sans action connue, ou sans connexion', async () => {
+		for (const action of ['', 'autre', 'toString']) {
+			const event = fakeEvent({ fields: { mode: 'confirm', action }, locals: { user } });
+			await expect(start(event as never)).rejects.toMatchObject({ status: 400 });
+			expect(event.fetch).not.toHaveBeenCalled();
+		}
+		const event = fakeEvent({ fields: { mode: 'confirm', action: 'email' } });
+		expect(await redirectOf(start, event)).toBe('/login?google=session');
+	});
+
+	it.each([
+		['RATE_LIMITED', 429, '/settings/account?google=rate&action=email#email'],
+		['SESSION_OUTDATED', 401, '/login?google=session']
+	])('confirmation impossible : %s', async (code, status, expected) => {
+		const response = Response.json({ code }, { status });
+		const fields = { mode: 'confirm', action: 'email' };
+		expect(await redirectOf(start, fakeEvent({ fields, response, locals: { user } }))).toBe(expected);
+	});
+
 	it.each(['GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'GOOGLE_REDIRECT_URL'])(
 		'répond 404 sans %s',
 		async (name) => {
@@ -321,6 +356,47 @@ describe('retour de Google', () => {
 		expect(await redirectOf(callback, event)).toBe(expected);
 		expect(event.fetch).toHaveBeenCalledWith('/api/user/identities/google', expect.anything());
 		expect(values.size).toBe(0);
+	});
+});
+
+describe('retour de Google après une confirmation', () => {
+	const confirm = { state: 'S', mode: 'confirm', action: 'password', from: '/settings/account', redirectTo: '/' };
+	const url = '/auth/google/callback?code=C&state=S';
+
+	it('garde le token dans un cookie httpOnly de 10 minutes', async () => {
+		const { jar, values, options } = cookieJar({ google_oauth: confirm });
+		const response = Response.json({ confirmation_token: 'T' }, { status: 201 });
+		const event = fakeEvent({ url, cookies: jar, response, locals: { user } });
+		expect(await redirectOf(callback, event)).toBe('/settings/account#password');
+		expect(event.fetch).toHaveBeenCalledWith(
+			'/api/user/identities/google/confirm',
+			expect.anything()
+		);
+		expect(JSON.parse(values.get('google_confirmation')!)).toEqual({ action: 'password', token: 'T' });
+		expect(options.get('google_confirmation')).toMatchObject({ httpOnly: true, sameSite: 'lax', maxAge: 600 });
+		expect(values.has('jwt_token')).toBe(false);
+	});
+
+	it.each([
+		['OTHER_GOOGLE_ACCOUNT', 403, '/settings/account?google=other&action=password#password'],
+		['FORBIDDEN', 403, '/settings/account?google=account&action=password#password'],
+		['INVALID_OAUTH_STATE', 400, '/settings/account?google=state&action=password#password'],
+		['UNAUTHORIZED', 401, '/login?google=session']
+	])('refus : %s', async (code, status, expected) => {
+		const { jar, values } = cookieJar({ google_oauth: confirm });
+		const response = Response.json({ code }, { status });
+		expect(await redirectOf(callback, fakeEvent({ url, cookies: jar, response, locals: { user } }))).toBe(
+			expected
+		);
+		expect(values.size).toBe(0);
+	});
+
+	it('annulation chez Google', async () => {
+		const { jar } = cookieJar({ google_oauth: confirm });
+		const target = '/auth/google/callback?error=access_denied&state=S';
+		expect(await redirectOf(callback, fakeEvent({ url: target, cookies: jar, locals: { user } }))).toBe(
+			'/settings/account?google=denied&action=password#password'
+		);
 	});
 });
 

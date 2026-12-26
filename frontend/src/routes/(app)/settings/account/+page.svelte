@@ -4,6 +4,7 @@
     import { enhance } from '$app/forms';
     import ApiTokensSection from '$lib/components/account/ApiTokensSection.svelte';
     import EmailSection from '$lib/components/account/EmailSection.svelte';
+    import GoogleConfirmation from '$lib/components/account/GoogleConfirmation.svelte';
     import LoginMethodsSection from '$lib/components/account/LoginMethodsSection.svelte';
     import { page } from '$app/state';
     import { googleMessage } from '$lib/googleMessages';
@@ -23,12 +24,17 @@
             : undefined
     );
 
+    // Après un refus, la page n'est pas rechargée : la confirmation n'y vaut plus rien.
+    let confirmedAction = $derived(form?.confirmationNeeded ? null : data.confirmedAction);
+
     let recoveryEmail = $derived(data.emailStatus?.email || data.emailStatus?.pending_email);
 
     // `?google=` reste dans l'URL : il ne décrit plus rien après une action sur la page.
     let googleStatus = $derived.by(() => {
         if (form?.googleUnlinked) return 'Votre compte Google est délié.';
-        return form ? null : googleMessage(page.url);
+        // Avec `action`, c'est la section concernée qui l'affiche.
+        if (form || page.url.searchParams.has('action')) return null;
+        return googleMessage(page.url);
     });
 </script>
 
@@ -42,7 +48,7 @@
         </div>
     </header>
 
-    <div class="rounded-xl mx-auto max-w-3xl bg-white p-6 shadow-lg dark:bg-slate-800">
+    <div id="password" class="rounded-xl mx-auto max-w-3xl bg-white p-6 shadow-lg dark:bg-slate-800">
         <h2 class="text-xl font-semibold text-slate-800 dark:text-slate-100">
             {hasPassword ? 'Changer de mot de passe' : 'Définir un mot de passe'}
         </h2>
@@ -83,57 +89,64 @@
                 <a href="#email" class="font-semibold underline">retirez-la</a>.
             </p>
         {/if}
-        <form
-                method="POST"
-                action={hasPassword ? '?/changePassword' : '?/setPassword'}
-                class="mt-6 space-y-6"
-                use:enhance={() => {
-                isSubmitting = true;
-                return async ({ update }) => {
-                    await update();
-                    isSubmitting = false;
-                };
-            }}
-        >
-            <fieldset disabled={isSubmitting} class="contents">
-                {#if hasPassword}
+        {#if form?.error}
+            <p role="alert" class="mt-4 text-sm text-red-500">{form.error}</p>
+        {/if}
+        {#if hasPassword || confirmedAction === 'password'}
+            <form
+                    method="POST"
+                    action={hasPassword ? '?/changePassword' : '?/setPassword'}
+                    class="mt-6 space-y-6"
+                    use:enhance={() => {
+                    isSubmitting = true;
+                    return async ({ update }) => {
+                        await update();
+                        isSubmitting = false;
+                    };
+                }}
+            >
+                <fieldset disabled={isSubmitting} class="contents">
+                    {#if hasPassword}
+                        <Input
+                                label="Ancien mot de passe"
+                                id="current_password"
+                                name="current_password"
+                                type="password"
+                                required
+                                togglePasswordVisibility={true}
+                        />
+                    {/if}
                     <Input
-                            label="Ancien mot de passe"
-                            id="current_password"
-                            name="current_password"
+                            label="Nouveau mot de passe"
+                            id="new_password"
+                            name="new_password"
                             type="password"
                             required
                             togglePasswordVisibility={true}
                     />
-                {/if}
-                <Input
-                        label="Nouveau mot de passe"
-                        id="new_password"
-                        name="new_password"
-                        type="password"
-                        required
-                        togglePasswordVisibility={true}
-                />
-                <Input
-                        label="Confirmer le nouveau mot de passe"
-                        id="confirm_password"
-                        name="confirm_password"
-                        type="password"
-                        required
-                        togglePasswordVisibility={true}
-                />
-            </fieldset>
+                    <Input
+                            label="Confirmer le nouveau mot de passe"
+                            id="confirm_password"
+                            name="confirm_password"
+                            type="password"
+                            required
+                            togglePasswordVisibility={true}
+                    />
+                </fieldset>
 
-            {#if form?.error}
-                <p class="text-sm text-red-500">{form.error}</p>
-            {/if}
-
-            <div class="flex justify-end pt-4">
-                <Button isLoading={isSubmitting} autoWidth>
-                    Sauvegarder
-                </Button>
-            </div>
-        </form>
+                <div class="flex justify-end pt-4">
+                    <Button isLoading={isSubmitting} autoWidth>
+                        Sauvegarder
+                    </Button>
+                </div>
+            </form>
+        {:else}
+            <GoogleConfirmation
+                    action="password"
+                    purpose="d'en définir un"
+                    googleEnabled={data.googleEnabled}
+            />
+        {/if}
     </div>
 
     {#if data.googleEnabled || data.passkeyEnabled}
@@ -142,6 +155,7 @@
                 googleEnabled={data.googleEnabled}
                 passkeyEnabled={data.passkeyEnabled}
                 passkeys={data.passkeys}
+                isConfirmed={confirmedAction === 'passkey'}
                 message={googleStatus}
                 error={form?.unlinkError}
                 passkeyMessage={form?.passkeyMessage}
@@ -153,6 +167,8 @@
         <EmailSection
                 status={data.emailStatus}
                 {hasPassword}
+                googleEnabled={data.googleEnabled}
+                isConfirmed={confirmedAction === 'email'}
                 message={form?.emailMessage}
                 error={form?.emailError}
         />

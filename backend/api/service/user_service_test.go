@@ -442,6 +442,14 @@ func TestUserService_UpdatePassword(t *testing.T) {
 	for name, passwordHash := range map[string]string{"changement": currentHash, "premier mot de passe": ""} {
 		t.Run(name+" : ouvre une nouvelle session", func(t *testing.T) {
 			svc, repo := setup(t, passwordHash)
+			payload := payload
+			if passwordHash == "" {
+				token, err := storeGoogleConfirmation(ctx, svc.Redis, googleConfirmation{UserID: userID, Action: ActionSetPassword})
+				if err != nil {
+					t.Fatal(err)
+				}
+				payload.CurrentPassword, payload.GoogleConfirmation = "", token
+			}
 			repo.EXPECT().FindBandsWithRoleByUserID(ctx, userID).Return(bands, nil)
 			var change model.PasswordChange
 			var changedAt time.Time
@@ -606,15 +614,6 @@ func TestUserService_UpdatePassword_LimitsAttempts(t *testing.T) {
 			expect(t, svc, wrong, ErrWrongCurrentPassword)
 		}
 		expect(t, svc, wrong, ErrTooManyAttempts)
-	})
-
-	t.Run("premier mot de passe : ni limite, ni Redis", func(t *testing.T) {
-		svc, repo, mr := setup(t, "")
-		mr.Close()
-		repo.EXPECT().ChangePassword(ctx, gomock.Any()).Return(false, nil).Times(7)
-		for range 7 {
-			expect(t, svc, UpdatePasswordPayload{NewPassword: "NewPassword123!"}, nil)
-		}
 	})
 
 	t.Run("sans Redis : refusé", func(t *testing.T) {

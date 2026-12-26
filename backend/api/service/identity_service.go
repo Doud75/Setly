@@ -23,14 +23,17 @@ const (
 	oauthStateTTL  = 10 * time.Minute
 	signupTokenTTL = 10 * time.Minute
 
-	oauthModeLogin = "login"
-	oauthModeLink  = "link"
+	oauthModeLogin   = "login"
+	oauthModeLink    = "link"
+	oauthModeConfirm = "confirm"
 )
 
 var (
 	ErrInvalidOAuthState    = errors.New("invalid oauth state")
 	ErrOAuthAccountMismatch = errors.New("oauth flow started by another account")
 	ErrInvalidSignupToken   = errors.New("invalid signup token")
+	// ErrOtherGoogleAccount : la confirmation vient d'un compte Google qui n'est pas celui lié.
+	ErrOtherGoogleAccount = errors.New("google account is not the linked one")
 )
 
 // IdentityService gère les moyens de connexion d'un compte. Google est nil quand
@@ -40,8 +43,6 @@ type IdentityService struct {
 	Identities repository.UserIdentityRepository
 	Google     oauth.Provider
 	Redis      *redis.Client
-	// PasskeysEnabled : une passkey peut remplacer Google comme dernier moyen de connexion.
-	PasskeysEnabled bool
 }
 
 type OAuthStartResponse struct {
@@ -52,6 +53,14 @@ type OAuthStartResponse struct {
 type OAuthCallbackPayload struct {
 	Code  string `json:"code"`
 	State string `json:"state"`
+}
+
+type StartGoogleConfirmationPayload struct {
+	Action ConfirmedAction `json:"action"`
+}
+
+type GoogleConfirmationResponse struct {
+	Token string `json:"confirmation_token"`
 }
 
 type CompleteSignupPayload struct {
@@ -78,10 +87,11 @@ type LoginMethodsResponse struct {
 
 // oauthState est ce que le serveur retient entre le départ vers Google et le retour.
 type oauthState struct {
-	Mode     string `json:"mode"`
-	UserID   int    `json:"user_id,omitempty"`
-	Nonce    string `json:"nonce"`
-	Verifier string `json:"verifier"`
+	Mode     string          `json:"mode"`
+	UserID   int             `json:"user_id,omitempty"`
+	Action   ConfirmedAction `json:"action,omitempty"`
+	Nonce    string          `json:"nonce"`
+	Verifier string          `json:"verifier"`
 }
 
 func (s IdentityService) ListLoginMethods(ctx context.Context, userID int) (*LoginMethodsResponse, error) {
@@ -224,12 +234,51 @@ func (s IdentityService) LinkGoogle(ctx context.Context, userID int, sessionIssu
 	return s.Identities.Link(ctx, userID, googleIdentity(identity.Subject, identity.Email), sessionIssuedAt)
 }
 
-// UnlinkGoogle exige le mot de passe du compte, s'il en a un.
+// StartGoogleConfirmation prépare la confirmation d'une action sur un compte sans mot de
+// passe. Sur un compte qui en a un, elle ne servirait à rien : voir confirmAccount.
+func (s IdentityService) StartGoogleConfirmation(ctx context.Context, userID int, payload StartGoogleConfirmationPayload) (*OAuthStartResponse, error) {
+	switch payload.Action {
+	case ActionSetPassword, ActionAddPasskey, ActionChangeEmail:
+		return s.startGoogle(ctx, oauthState{Mode: oauthModeConfirm, UserID: userID, Action: payload.Action})
+	default:
+		return nil, &ValidationError{Msg: "action inconnue"}
+	}
+}
+
+// ConfirmWithGoogle vérifie que le titulaire du compte Google lié est présent, et retourne un
+// token à usage unique pour l'action demandée au départ.
+func (s IdentityService) ConfirmWithGoogle(ctx context.Context, userID int, payload OAuthCallbackPayload) (*GoogleConfirmationResponse, error) {
+	state, err := s.takeState(ctx, payload, oauthModeConfirm)
+	if err != nil {
+		return nil, err
+	}
+	if state.UserID != userID {
+		return nil, ErrOAuthAccountMismatch
+	}
+	identity, err := s.Google.Exchange(ctx, payload.Code, state.Nonce, state.Verifier)
+	if err != nil {
+		return nil, err
+	}
+	owner, err := s.Identities.FindUserID(ctx, model.ProviderGoogle, identity.Subject)
+	if errors.Is(err, repository.ErrIdentityNotFound) || (err == nil && owner != userID) {
+		return nil, ErrOtherGoogleAccount
+	}
+	if err != nil {
+		return nil, err
+	}
+	token, err := storeGoogleConfirmation(ctx, s.Redis, googleConfirmation{UserID: userID, Action: state.Action})
+	if err != nil {
+		return nil, err
+	}
+	return &GoogleConfirmationResponse{Token: token}, nil
+}
+
+// UnlinkGoogle exige le mot de passe du compte. Un compte qui n'en a pas garde Google.
 func (s IdentityService) UnlinkGoogle(ctx context.Context, userID int, payload PasswordConfirmationPayload) error {
 	if _, err := confirmPassword(ctx, s.Users.UserRepo, s.Redis, userID, payload.CurrentPassword); err != nil {
 		return err
 	}
-	return s.Identities.Unlink(ctx, userID, model.ProviderGoogle, s.PasskeysEnabled)
+	return s.Identities.Unlink(ctx, userID, model.ProviderGoogle)
 }
 
 func googleIdentity(subject, email string) model.ExternalIdentity {

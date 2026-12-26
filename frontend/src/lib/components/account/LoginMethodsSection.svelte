@@ -11,6 +11,7 @@
 		googleEnabled,
 		passkeyEnabled,
 		passkeys,
+		isConfirmed,
 		message,
 		error,
 		passkeyMessage,
@@ -20,6 +21,8 @@
 		googleEnabled: boolean;
 		passkeyEnabled: boolean;
 		passkeys: Passkey[] | null;
+		/** Compte sans mot de passe qui vient de confirmer l'ajout d'une passkey avec Google. */
+		isConfirmed: boolean;
 		message?: string | null;
 		error?: string;
 		passkeyMessage?: string;
@@ -29,13 +32,6 @@
 	let isUnlinking = $state(false);
 
 	let google = $derived(methods?.identities.find((identity) => identity.provider === 'google'));
-	// Même règle que le backend : un moyen de connexion désactivé ne compte pas.
-	let canUnlink = $derived(
-		methods &&
-			(methods.has_password ||
-				methods.identities.length > 1 ||
-				(passkeyEnabled && (passkeys?.length ?? 0) > 0))
-	);
 	let isPasskeyDeletable = $derived(
 		!methods ||
 			methods.has_password ||
@@ -77,7 +73,7 @@
 					Lié le {new Date(google.created_at).toLocaleDateString('fr-FR')}
 				</p>
 			</div>
-			{#if canUnlink}
+			{#if methods.has_password}
 				<form
 					method="POST"
 					action="?/unlinkGoogle"
@@ -90,24 +86,21 @@
 						};
 					}}
 				>
-					{#if methods.has_password}
-						<Input
-							label="Mot de passe actuel"
-							id="google_current_password"
-							name="current_password"
-							type="password"
-							autocomplete="current-password"
-							required
-							togglePasswordVisibility={true}
-						/>
-					{/if}
+					<Input
+						label="Mot de passe actuel"
+						id="google_current_password"
+						name="current_password"
+						type="password"
+						autocomplete="current-password"
+						required
+						togglePasswordVisibility={true}
+					/>
 					<Button variant="secondary" isLoading={isUnlinking} autoWidth>Délier Google</Button>
 				</form>
 			{:else}
 				<p class="mt-2 text-sm text-slate-500 dark:text-slate-400">
-					C'est votre seul moyen de connexion : définissez un mot de passe{passkeyEnabled
-						? ' ou ajoutez une passkey'
-						: ''} pour pouvoir le délier.
+					Sans mot de passe, c'est Google qui confirme vos actions sensibles : définissez un mot de
+					passe pour pouvoir le délier.
 				</p>
 			{/if}
 		{:else}
@@ -125,6 +118,8 @@
 		<PasskeyList
 			{passkeys}
 			hasPassword={methods?.has_password ?? true}
+			{googleEnabled}
+			{isConfirmed}
 			isDeletable={isPasskeyDeletable}
 			message={passkeyMessage}
 			error={passkeyError}

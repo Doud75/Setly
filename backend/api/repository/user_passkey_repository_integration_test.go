@@ -297,11 +297,9 @@ func TestLastLoginMethodCountsPasskeys(t *testing.T) {
 	})
 	t.Run("Google avec une passkey", func(t *testing.T) {
 		userID, _ := account(t, true, 1)
-		if err := identities.Unlink(ctx, userID, "google", false); !errors.Is(err, repository.ErrLastLoginMethod) {
-			t.Errorf("passkeys désactivées: %v", err)
-		}
-		if err := identities.Unlink(ctx, userID, "google", true); err != nil {
-			t.Errorf("passkeys activées: %v", err)
+		// Google confirme les actions sensibles de ce compte : une passkey ne le remplace pas.
+		if err := identities.Unlink(ctx, userID, "google"); !errors.Is(err, repository.ErrLastLoginMethod) {
+			t.Errorf("erreur = %v", err)
 		}
 	})
 
@@ -322,14 +320,6 @@ func TestLastLoginMethodCountsPasskeys(t *testing.T) {
 			assertOneRefused(t, userID,
 				func() error { return passkeys.Delete(ctx, userID, ids[0], true, time.Now()) },
 				func() error { return passkeys.Delete(ctx, userID, ids[1], true, time.Now()) })
-		}
-	})
-	t.Run("Google et la passkey en même temps", func(t *testing.T) {
-		for range passwordRaces {
-			userID, ids := account(t, true, 1)
-			assertOneRefused(t, userID,
-				func() error { return passkeys.Delete(ctx, userID, ids[0], true, time.Now()) },
-				func() error { return identities.Unlink(ctx, userID, "google", true) })
 		}
 	})
 }
