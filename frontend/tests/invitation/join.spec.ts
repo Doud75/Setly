@@ -100,16 +100,16 @@ test.describe('Invitation System', () => {
         await guestPage.context().clearCookies();
 
         await guestPage.goto(joinUrl);
-        await expect(guestPage.getByRole('link', { name: 'Se connecter' })).toBeVisible();
+        await expect(guestPage.getByRole('link', { name: 'Se connecter', exact: true })).toBeVisible();
         await expect(guestPage.getByRole('link', { name: 'Créer un compte' })).toBeVisible();
 
         // Login link contains redirectTo pointing to /join/
-        const loginHref = await guestPage.getByRole('link', { name: 'Se connecter' }).getAttribute('href');
+        const loginHref = await guestPage.getByRole('link', { name: 'Se connecter', exact: true }).getAttribute('href');
         expect(loginHref).toContain('redirectTo');
         expect(loginHref).toContain('%2Fjoin%2F');
 
         // Log in via the link → should land back on the join page
-        await guestPage.getByRole('link', { name: 'Se connecter' }).click();
+        await guestPage.getByRole('link', { name: 'Se connecter', exact: true }).click();
         await guestPage.getByLabel("Nom d'utilisateur").fill(guestUser);
         await guestPage.locator('#password').fill('StrongPass1!');
         await guestPage.getByRole('button', { name: 'Se connecter', exact: true }).click();
