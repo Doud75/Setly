@@ -45,6 +45,9 @@ type LoginPayload struct {
 type UpdatePasswordPayload struct {
 	CurrentPassword string `json:"current_password"`
 	NewPassword     string `json:"new_password"`
+	// RefreshToken est celui de l'appareil qui fait la demande. Sans lui, le mot de passe
+	// change et toutes les sessions sont fermées, celle de l'appareil comprise.
+	RefreshToken string `json:"refresh_token"`
 }
 
 type InviteMemberPayload struct {
@@ -92,7 +95,7 @@ func (s UserService) Signup(ctx context.Context, payload AuthPayload) (*AuthResp
 		return nil, err
 	}
 
-	return s.newSession(ctx, user.ID, []model.BandWithRole{})
+	return s.newSession(ctx, user.ID, "", []model.BandWithRole{})
 }
 
 func (s UserService) Login(ctx context.Context, payload LoginPayload) (*AuthResponse, error) {
@@ -105,20 +108,61 @@ func (s UserService) Login(ctx context.Context, payload LoginPayload) (*AuthResp
 		return nil, ErrInvalidCredentials
 	}
 
-	return s.openSession(ctx, user.ID)
+	session, err := s.openSession(ctx, user.ID, user.PasswordHash)
+	if errors.Is(err, repository.ErrPasswordChanged) {
+		return nil, ErrInvalidCredentials
+	}
+	return session, err
 }
 
-// openSession ouvre la session d'un compte existant, avec ses groupes.
-func (s UserService) openSession(ctx context.Context, userID int) (*AuthResponse, error) {
+// openSession ouvre la session d'un compte existant, avec ses groupes. Voir newSession
+// pour verifiedHash.
+func (s UserService) openSession(ctx context.Context, userID int, verifiedHash string) (*AuthResponse, error) {
 	bands, err := s.UserRepo.FindBandsWithRoleByUserID(ctx, userID)
 	if err != nil {
 		return nil, err
 	}
-	return s.newSession(ctx, userID, bands)
+	return s.newSession(ctx, userID, verifiedHash, bands)
 }
 
-// newSession construit la session, quel que soit le moyen de connexion.
-func (s UserService) newSession(ctx context.Context, userID int, bands []model.BandWithRole) (*AuthResponse, error) {
+// newSession construit la session, quel que soit le moyen de connexion. verifiedHash est
+// le hash du mot de passe vérifié, vide sans mot de passe : s'il a changé entre-temps,
+// aucune session n'est ouverte (repository.ErrPasswordChanged).
+func (s UserService) newSession(ctx context.Context, userID int, verifiedHash string, bands []model.BandWithRole) (*AuthResponse, error) {
+	// Émis avant l'enregistrement de la session : si le mot de passe change juste après
+	// lui, ce JWT doit rester antérieur au changement.
+	token, err := auth.GenerateJWT(s.JWTSecret, userID)
+	if err != nil {
+		return nil, err
+	}
+
+	refreshToken, tokenHash, err := newRefreshToken()
+	if err != nil {
+		return nil, err
+	}
+
+	expiresAt := time.Now().Add(auth.RefreshTokenDuration)
+	if verifiedHash == "" {
+		err = s.RefreshTokenRepo.CreateUserSession(ctx, userID, tokenHash, expiresAt)
+	} else {
+		err = s.RefreshTokenRepo.CreatePasswordSession(ctx, userID, verifiedHash, tokenHash, expiresAt)
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	return newAuthResponse(token, refreshToken, bands), nil
+}
+
+func newRefreshToken() (token string, hash string, err error) {
+	if token, err = auth.GenerateRefreshToken(); err != nil {
+		return "", "", err
+	}
+	hash, err = auth.HashRefreshToken(token)
+	return token, hash, err
+}
+
+func newAuthResponse(token, refreshToken string, bands []model.BandWithRole) *AuthResponse {
 	var defaultBandID *int
 	for _, b := range bands {
 		if b.IsDefault {
@@ -127,64 +171,68 @@ func (s UserService) newSession(ctx context.Context, userID int, bands []model.B
 			break
 		}
 	}
-
-	token, err := auth.GenerateJWT(s.JWTSecret, userID)
-	if err != nil {
-		return nil, err
-	}
-
-	refreshToken, err := auth.GenerateRefreshToken()
-	if err != nil {
-		return nil, err
-	}
-
-	tokenHash, err := auth.HashRefreshToken(refreshToken)
-	if err != nil {
-		return nil, err
-	}
-
-	expiresAt := time.Now().Add(auth.RefreshTokenDuration)
-	if err := s.RefreshTokenRepo.CreateUserSession(ctx, userID, tokenHash, expiresAt); err != nil {
-		return nil, err
-	}
-
 	return &AuthResponse{
 		Token:         token,
 		RefreshToken:  refreshToken,
 		Bands:         bands,
 		DefaultBandID: defaultBandID,
-	}, nil
+	}
 }
 
 // UpdatePassword change le mot de passe, ou en définit un premier sur un compte
-// qui n'en a pas : il n'y a alors pas de mot de passe actuel à vérifier.
-func (s UserService) UpdatePassword(ctx context.Context, userID int, payload UpdatePasswordPayload) error {
+// qui n'en a pas : il n'y a alors pas de mot de passe actuel à vérifier. Toutes les
+// sessions du compte sont fermées. Retourne la nouvelle session de l'appareil, ou nil
+// s'il n'a pas présenté de refresh token valide.
+func (s UserService) UpdatePassword(ctx context.Context, userID int, payload UpdatePasswordPayload) (*AuthResponse, error) {
 	user, err := s.UserRepo.FindUserByID(ctx, userID)
 	if err != nil {
-		return mapNotFound(err, ErrUserNotFound)
+		return nil, mapNotFound(err, ErrUserNotFound)
 	}
 
 	if user.HasPassword() && !auth.CheckPasswordHash(payload.CurrentPassword, user.PasswordHash) {
-		return ErrWrongCurrentPassword
+		return nil, ErrWrongCurrentPassword
 	}
 
 	if err := ValidatePassword(payload.NewPassword); err != nil {
-		return err
+		return nil, err
 	}
 
 	newHashedPassword, err := auth.HashPassword(payload.NewPassword)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
-	if !user.HasPassword() {
-		err := s.UserRepo.SetInitialPassword(ctx, userID, newHashedPassword)
-		if errors.Is(err, repository.ErrPasswordAlreadySet) {
-			return ErrWrongCurrentPassword
+	change := model.PasswordChange{UserID: userID, CurrentHash: user.PasswordHash, NewHash: newHashedPassword}
+	var refreshToken string
+	var bands []model.BandWithRole
+	if payload.RefreshToken != "" {
+		if change.PresentedTokenHash, err = auth.HashRefreshToken(payload.RefreshToken); err != nil {
+			return nil, err
 		}
-		return err
+		if refreshToken, change.SessionTokenHash, err = newRefreshToken(); err != nil {
+			return nil, err
+		}
+		change.SessionExpiresAt = time.Now().Add(auth.RefreshTokenDuration)
+		// Lu avant le changement : un échec ici ne doit rien modifier.
+		if bands, err = s.UserRepo.FindBandsWithRoleByUserID(ctx, userID); err != nil {
+			return nil, err
+		}
 	}
-	return s.UserRepo.UpdatePassword(ctx, userID, newHashedPassword)
+
+	sessionOpened, err := s.UserRepo.ChangePassword(ctx, change)
+	if errors.Is(err, repository.ErrPasswordChanged) {
+		return nil, ErrWrongCurrentPassword
+	}
+	if err != nil || !sessionOpened {
+		return nil, err
+	}
+
+	// Émis après le changement, contrairement à newSession : il doit lui être postérieur.
+	token, err := auth.GenerateJWT(s.JWTSecret, userID)
+	if err != nil {
+		return nil, err
+	}
+	return newAuthResponse(token, refreshToken, bands), nil
 }
 
 func (s UserService) GetBandMembers(ctx context.Context, bandID int) ([]model.BandMember, error) {

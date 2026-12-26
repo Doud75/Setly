@@ -32,14 +32,9 @@ func (s AuthService) RefreshAccessToken(ctx context.Context, refreshToken string
 		return nil, errors.New("refresh token not found")
 	}
 
-	if time.Now().After(storedToken.ExpiresAt) {
+	if err := auth.CheckRefreshToken(storedToken.ExpiresAt, storedToken.ReplacedAt); err != nil {
 		s.RefreshTokenRepo.DeleteRefreshToken(ctx, tokenHash)
-		return nil, errors.New("refresh token expired")
-	}
-
-	if storedToken.ReplacedAt != nil && time.Since(*storedToken.ReplacedAt) > auth.RefreshTokenGracePeriod {
-		s.RefreshTokenRepo.DeleteRefreshToken(ctx, tokenHash)
-		return nil, errors.New("refresh token already used")
+		return nil, err
 	}
 
 	userID := storedToken.UserID
@@ -50,6 +45,8 @@ func (s AuthService) RefreshAccessToken(ctx context.Context, refreshToken string
 		return nil, err
 	}
 
+	// Émis avant la rotation : si le mot de passe change juste après elle, ce JWT doit
+	// rester antérieur au changement.
 	newAccessToken, err := auth.GenerateJWT(s.JWTSecret, userID)
 	if err != nil {
 		return nil, err

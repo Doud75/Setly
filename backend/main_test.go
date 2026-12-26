@@ -8,15 +8,20 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
+	"setlist/api/apierror"
 	"setlist/api/handler"
 	"setlist/api/middleware"
 	"setlist/api/model"
+	"setlist/api/repository/mocks"
 	"setlist/api/service"
+	"setlist/auth"
 	"setlist/auth/oauth"
 
 	"github.com/alicebob/miniredis/v2"
 	"github.com/redis/go-redis/v9"
+	"go.uber.org/mock/gomock"
 )
 
 const (
@@ -25,63 +30,65 @@ const (
 )
 
 // routePolicy est la protection attendue d'une route. Un scope vide signifie que
-// la route refuse tous les tokens d'accès personnels.
+// la route refuse tous les tokens d'accès personnels. currentSession signifie qu'un JWT
+// émis avant le dernier changement de mot de passe est refusé.
 type routePolicy struct {
-	authenticator string
-	admin         bool
-	scope         string
+	authenticator  string
+	admin          bool
+	scope          string
+	currentSession bool
 }
 
 var protectedRoutes = map[string]routePolicy{
-	"PUT /api/user/password":           {userOnly, false, ""},
-	"GET /api/user/info":               {userOnly, false, model.ScopeBandsRead},
-	"GET /api/user/bands":              {userOnly, false, model.ScopeBandsRead},
-	"PUT /api/user/default-band":       {userOnly, false, ""},
-	"POST /api/user/api-tokens":        {userOnly, false, ""},
-	"GET /api/user/api-tokens":         {userOnly, false, ""},
-	"DELETE /api/user/api-tokens/{id}": {userOnly, false, ""},
+	"PUT /api/user/password":           {userOnly, false, "", true},
+	"GET /api/user/info":               {userOnly, false, model.ScopeBandsRead, false},
+	"GET /api/user/bands":              {userOnly, false, model.ScopeBandsRead, false},
+	"PUT /api/user/default-band":       {userOnly, false, "", true},
+	"POST /api/user/api-tokens":        {userOnly, false, "", true},
+	"GET /api/user/api-tokens":         {userOnly, false, "", true},
+	"DELETE /api/user/api-tokens/{id}": {userOnly, false, "", true},
 
-	"GET /api/user/invitations":              {userOnly, false, ""},
-	"POST /api/user/invitations/{id}/accept": {userOnly, false, ""},
-	"DELETE /api/user/invitations/{id}":      {userOnly, false, ""},
+	"GET /api/user/invitations":              {userOnly, false, "", true},
+	"POST /api/user/invitations/{id}/accept": {userOnly, false, "", true},
+	"DELETE /api/user/invitations/{id}":      {userOnly, false, "", true},
 
-	"GET /api/user/identities":               {userOnly, false, ""},
-	"POST /api/user/identities/google/start": {userOnly, false, ""},
-	"POST /api/user/identities/google":       {userOnly, false, ""},
-	"DELETE /api/user/identities/google":     {userOnly, false, ""},
+	"GET /api/user/identities":               {userOnly, false, "", true},
+	"POST /api/user/identities/google/start": {userOnly, false, "", true},
+	"POST /api/user/identities/google":       {userOnly, false, "", true},
+	"DELETE /api/user/identities/google":     {userOnly, false, "", true},
 
-	"POST /api/bands":                               {userOnly, false, ""},
-	"GET /api/bands/{bandId}/members":               {band, false, model.ScopeBandsRead},
-	"POST /api/bands/{bandId}/members":              {band, true, ""},
-	"PUT /api/bands/{bandId}/members/{userId}/role": {band, true, ""},
-	"DELETE /api/bands/{bandId}/members/{userId}":   {band, true, ""},
-	"DELETE /api/bands/{bandId}/members/me":         {userOnly, false, ""},
-	"POST /api/bands/{bandId}/invitations":          {band, true, ""},
-	"POST /api/invitations/{token}/accept":          {userOnly, false, ""},
+	"POST /api/bands":                               {userOnly, false, "", true},
+	"GET /api/bands/{bandId}/members":               {band, false, model.ScopeBandsRead, false},
+	"POST /api/bands/{bandId}/members":              {band, true, "", true},
+	"PUT /api/bands/{bandId}/members/{userId}/role": {band, true, "", true},
+	"DELETE /api/bands/{bandId}/members/{userId}":   {band, true, "", true},
+	"DELETE /api/bands/{bandId}/members/me":         {userOnly, false, "", true},
+	"POST /api/bands/{bandId}/invitations":          {band, true, "", true},
+	"POST /api/invitations/{token}/accept":          {userOnly, false, "", true},
 
-	"GET /api/bands/{bandId}/member-invitations":         {band, true, ""},
-	"DELETE /api/bands/{bandId}/member-invitations/{id}": {band, true, ""},
+	"GET /api/bands/{bandId}/member-invitations":         {band, true, "", true},
+	"DELETE /api/bands/{bandId}/member-invitations/{id}": {band, true, "", true},
 
-	"POST /api/setlist":                 {band, false, model.ScopeSetlistsWrite},
-	"GET /api/setlist":                  {band, false, model.ScopeSetlistsRead},
-	"GET /api/setlist/{id}":             {band, false, model.ScopeSetlistsRead},
-	"PUT /api/setlist/{id}":             {band, false, model.ScopeSetlistsWrite},
-	"DELETE /api/setlist/{id}":          {band, true, model.ScopeSetlistsWrite},
-	"POST /api/setlist/{id}/duplicate":  {band, false, model.ScopeSetlistsWrite},
-	"POST /api/setlist/{id}/items":      {band, false, model.ScopeSetlistsWrite},
-	"PUT /api/setlist/{id}/items/order": {band, false, model.ScopeSetlistsWrite},
-	"PUT /api/setlist/item/{itemId}":    {band, false, model.ScopeSetlistsWrite},
-	"DELETE /api/setlist/item/{itemId}": {band, true, model.ScopeSetlistsWrite},
+	"POST /api/setlist":                 {band, false, model.ScopeSetlistsWrite, false},
+	"GET /api/setlist":                  {band, false, model.ScopeSetlistsRead, false},
+	"GET /api/setlist/{id}":             {band, false, model.ScopeSetlistsRead, false},
+	"PUT /api/setlist/{id}":             {band, false, model.ScopeSetlistsWrite, false},
+	"DELETE /api/setlist/{id}":          {band, true, model.ScopeSetlistsWrite, false},
+	"POST /api/setlist/{id}/duplicate":  {band, false, model.ScopeSetlistsWrite, false},
+	"POST /api/setlist/{id}/items":      {band, false, model.ScopeSetlistsWrite, false},
+	"PUT /api/setlist/{id}/items/order": {band, false, model.ScopeSetlistsWrite, false},
+	"PUT /api/setlist/item/{itemId}":    {band, false, model.ScopeSetlistsWrite, false},
+	"DELETE /api/setlist/item/{itemId}": {band, true, model.ScopeSetlistsWrite, false},
 
-	"POST /api/song":        {band, false, model.ScopeSongsWrite},
-	"GET /api/song":         {band, false, model.ScopeSongsRead},
-	"GET /api/song/{id}":    {band, false, model.ScopeSongsRead},
-	"PUT /api/song/{id}":    {band, false, model.ScopeSongsWrite},
-	"DELETE /api/song/{id}": {band, true, model.ScopeSongsWrite},
+	"POST /api/song":        {band, false, model.ScopeSongsWrite, false},
+	"GET /api/song":         {band, false, model.ScopeSongsRead, false},
+	"GET /api/song/{id}":    {band, false, model.ScopeSongsRead, false},
+	"PUT /api/song/{id}":    {band, false, model.ScopeSongsWrite, false},
+	"DELETE /api/song/{id}": {band, true, model.ScopeSongsWrite, false},
 
-	"POST /api/interlude":     {band, false, model.ScopeInterludesWrite},
-	"GET /api/interlude":      {band, false, model.ScopeInterludesRead},
-	"PUT /api/interlude/{id}": {band, false, model.ScopeInterludesWrite},
+	"POST /api/interlude":     {band, false, model.ScopeInterludesWrite, false},
+	"GET /api/interlude":      {band, false, model.ScopeInterludesRead, false},
+	"PUT /api/interlude/{id}": {band, false, model.ScopeInterludesWrite, false},
 }
 
 var publicRoutes = map[string]bool{
@@ -135,6 +142,72 @@ func TestRouter_RoutePolicy(t *testing.T) {
 		mux.ServeHTTP(httptest.NewRecorder(), req)
 		if want := (wrapping{policy.authenticator, policy.admin, middleware.RequireScope(policy.scope)}); got != want {
 			t.Errorf("%s: protection %+v, attendu %+v", route, got, want)
+		}
+	}
+}
+
+// Les vrais middlewares, avec la protection déclarée par chaque route : le compte 7 a
+// changé de mot de passe entre l'émission des deux JWT.
+func TestRouter_CurrentSessionPolicy(t *testing.T) {
+	const secret = "testsecret"
+	jwtToken := func() string {
+		token, err := auth.GenerateJWT(secret, 7)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return token
+	}
+	before := jwtToken()
+	time.Sleep(time.Millisecond)
+	changedAt := time.Now().Truncate(time.Microsecond) // précision de PostgreSQL
+	after := jwtToken()
+
+	users := mocks.NewMockUserRepository(gomock.NewController(t))
+	users.EXPECT().IsUserInBand(gomock.Any(), 7, 1).Return(true, nil).AnyTimes()
+	reads := 0
+	users.EXPECT().GetPasswordChangedAt(gomock.Any(), 7).DoAndReturn(func(context.Context, int) (*time.Time, error) {
+		reads++
+		return &changedAt, nil
+	}).AnyTimes()
+
+	reached := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
+	stopAt := func(authenticate middleware.Middleware) middleware.Middleware {
+		return func(access middleware.PATAccess, _ http.Handler) http.Handler { return authenticate(access, reached) }
+	}
+	mux := newRouter(routerDeps{
+		auth:          stopAt(middleware.JWTAuth(secret, users, middleware.PATAuth{})),
+		authUserOnly:  stopAt(middleware.JWTAuthUserOnly(secret, users, middleware.PATAuth{})),
+		admin:         func(next http.Handler) http.Handler { return next },
+		rateLimiter:   middleware.NewRateLimiter(false, nil, nil),
+		googleEnabled: true,
+	})
+
+	for route, policy := range protectedRoutes {
+		method, path, _ := strings.Cut(route, " ")
+		send := func(token string) *httptest.ResponseRecorder {
+			req := httptest.NewRequest(method, strings.ReplaceAll(path, "{bandId}", "1"), nil)
+			req.Header.Set("Authorization", "Bearer "+token)
+			req.Header.Set("X-Band-ID", "1")
+			rec := httptest.NewRecorder()
+			mux.ServeHTTP(rec, req)
+			return rec
+		}
+
+		reads = 0
+		rec := send(before)
+		refused := rec.Code == http.StatusUnauthorized && strings.Contains(rec.Body.String(), apierror.ErrSessionOutdated)
+		if refused != policy.currentSession || (!refused && rec.Code != http.StatusNoContent) {
+			t.Errorf("%s: ancien JWT, statut %d %s", route, rec.Code, rec.Body)
+		}
+		if rec := send(after); rec.Code != http.StatusNoContent {
+			t.Errorf("%s: JWT de la nouvelle session, statut %d %s", route, rec.Code, rec.Body)
+		}
+		wantReads := 0
+		if policy.currentSession {
+			wantReads = 2
+		}
+		if reads != wantReads {
+			t.Errorf("%s: %d lectures en base pour 2 requêtes, attendu %d", route, reads, wantReads)
 		}
 	}
 }

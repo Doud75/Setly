@@ -13,6 +13,7 @@ import (
 	context "context"
 	reflect "reflect"
 	model "setlist/api/model"
+	time "time"
 
 	gomock "go.uber.org/mock/gomock"
 )
@@ -42,17 +43,17 @@ func (m *MockAPITokenRepository) EXPECT() *MockAPITokenRepositoryMockRecorder {
 }
 
 // Create mocks base method.
-func (m *MockAPITokenRepository) Create(ctx context.Context, token *model.APIToken) error {
+func (m *MockAPITokenRepository) Create(ctx context.Context, token *model.APIToken, sessionIssuedAt time.Time) error {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "Create", ctx, token)
+	ret := m.ctrl.Call(m, "Create", ctx, token, sessionIssuedAt)
 	ret0, _ := ret[0].(error)
 	return ret0
 }
 
 // Create indicates an expected call of Create.
-func (mr *MockAPITokenRepositoryMockRecorder) Create(ctx, token any) *gomock.Call {
+func (mr *MockAPITokenRepositoryMockRecorder) Create(ctx, token, sessionIssuedAt any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Create", reflect.TypeOf((*MockAPITokenRepository)(nil).Create), ctx, token)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Create", reflect.TypeOf((*MockAPITokenRepository)(nil).Create), ctx, token, sessionIssuedAt)
 }
 
 // FindByHash mocks base method.

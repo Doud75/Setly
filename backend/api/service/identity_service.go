@@ -153,7 +153,7 @@ func (s IdentityService) LoginWithGoogle(ctx context.Context, payload OAuthCallb
 
 	userID, err := s.Identities.FindUserID(ctx, model.ProviderGoogle, identity.Subject)
 	if err == nil {
-		session, err := s.Users.openSession(ctx, userID)
+		session, err := s.Users.openSession(ctx, userID, "")
 		return session, nil, err
 	}
 	if !errors.Is(err, repository.ErrIdentityNotFound) {
@@ -214,12 +214,13 @@ func (s IdentityService) CompleteGoogleSignup(ctx context.Context, payload Compl
 	if err != nil {
 		return nil, err
 	}
-	return s.Users.newSession(ctx, user.ID, []model.BandWithRole{})
+	return s.Users.newSession(ctx, user.ID, "", []model.BandWithRole{})
 }
 
 // LinkGoogle termine une liaison. Le compte connecté au retour doit être celui
-// qui l'a demandée.
-func (s IdentityService) LinkGoogle(ctx context.Context, userID int, payload OAuthCallbackPayload) error {
+// qui l'a demandée, avec une session postérieure au dernier changement de mot de passe
+// (sinon repository.ErrSessionOutdated).
+func (s IdentityService) LinkGoogle(ctx context.Context, userID int, sessionIssuedAt time.Time, payload OAuthCallbackPayload) error {
 	state, err := s.takeState(ctx, payload, oauthModeLink)
 	if err != nil {
 		return err
@@ -231,7 +232,7 @@ func (s IdentityService) LinkGoogle(ctx context.Context, userID int, payload OAu
 	if err != nil {
 		return err
 	}
-	return s.Identities.Link(ctx, userID, googleIdentity(identity.Subject, identity.Email))
+	return s.Identities.Link(ctx, userID, googleIdentity(identity.Subject, identity.Email), sessionIssuedAt)
 }
 
 // UnlinkGoogle exige le mot de passe du compte, s'il en a un.

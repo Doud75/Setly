@@ -26,6 +26,7 @@ func TestJWTAuth_PathBandMustMatchHeader(t *testing.T) {
 		t.Run(path, func(t *testing.T) {
 			users := mocks.NewMockUserRepository(gomock.NewController(t))
 			users.EXPECT().IsUserInBand(gomock.Any(), 7, 1).Return(true, nil).AnyTimes()
+			users.EXPECT().GetPasswordChangedAt(gomock.Any(), 7).Return(nil, nil).AnyTimes()
 
 			reached := false
 			protected := JWTAuth(testJWTSecret, users, PATAuth{})(DenyPAT, http.HandlerFunc(func(http.ResponseWriter, *http.Request) { reached = true }))

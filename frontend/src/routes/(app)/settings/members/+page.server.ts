@@ -1,23 +1,26 @@
 import { fail } from '@sveltejs/kit';
+import { requireCurrentSession, withCurrentSession } from '$lib/server/currentSession';
 import { loadInvitations } from '$lib/server/invitations';
 import type { PendingInvitation } from '$lib/types';
 import type { Actions, PageServerLoad } from './$types';
 
 // Côté serveur, et pas dans `+page.ts`, pour que les échecs y soient journalisés.
-export const load: PageServerLoad = async ({ fetch, locals }) => {
+export const load: PageServerLoad = async ({ fetch, locals, url }) => {
     // `+page.ts` écarte les autres cas.
     if (locals.user?.role !== 'admin' || !locals.activeBandId) {
         return { invitations: [] };
     }
     return {
-        invitations: await loadInvitations<PendingInvitation>(
-            fetch,
-            `/api/bands/${locals.activeBandId}/member-invitations`
+        invitations: await withCurrentSession({ fetch, url }, (fetch) =>
+            loadInvitations<PendingInvitation>(
+                fetch,
+                `/api/bands/${locals.activeBandId}/member-invitations`
+            )
         )
     };
 };
 
-export const actions: Actions = {
+export const actions = requireCurrentSession({
     inviteMember: async ({ request, fetch, locals }) => {
         const data = await request.formData();
         const username = data.get('username')?.toString().trim();
@@ -110,4 +113,4 @@ export const actions: Actions = {
 
         return { roleSuccess: true, updatedUserId: Number(userId), newRole: role };
     }
-};
+} satisfies Actions);

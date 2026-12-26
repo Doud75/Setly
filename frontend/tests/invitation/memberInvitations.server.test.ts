@@ -132,7 +132,7 @@ describe('page des membres', () => {
 	it('charge les invitations du groupe actif', async () => {
 		const fetch = vi.fn<FakeFetch>(async () => json(200, invitations));
 		expect(await run(members.load, fetch)).toEqual({ invitations });
-		expect(fetch).toHaveBeenCalledWith('/api/bands/5/member-invitations');
+		expect(fetch).toHaveBeenCalledWith('/api/bands/5/member-invitations', undefined);
 	});
 
 	it('ne demande rien pour un simple membre', async () => {

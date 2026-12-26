@@ -408,6 +408,21 @@
         },
         {
           "name": "Changer de mot de passe",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const { session } = pm.response.json();",
+                  "if (session) {",
+                  "    pm.collectionVariables.set('token', session.token);",
+                  "    pm.collectionVariables.set('refreshToken', session.refresh_token);",
+                  "}"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "PUT",
             "header": [
@@ -427,10 +442,10 @@
                 "password"
               ]
             },
-            "description": "Le mot de passe actuel est vérifié ; le nouveau ne peut pas être vide.\n\n⚠️ Si tu lances cette requête, pense à mettre à jour la variable `password`.",
+            "description": "Le mot de passe actuel est vérifié ; le nouveau ne peut pas être vide. Un compte sans mot de passe omet `current_password`.\n\nToutes les sessions du compte sont fermées et ses tokens d'accès révoqués. Avec un `refresh_token` valide de ce compte, la réponse contient la nouvelle session (`session`) et le script de test met à jour `token` et `refreshToken`. Sinon `session` vaut `null` : relance **Connexion**. Les routes de compte et de groupe fermées aux tokens d'accès personnels refusent ensuite les anciens JWT (`401`, code `SESSION_OUTDATED`).\n\n⚠️ Si tu lances cette requête, pense à mettre à jour la variable `password`.",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"current_password\": \"{{password}}\",\n  \"new_password\": \"nouveauMotDePasse123\"\n}",
+              "raw": "{\n  \"current_password\": \"{{password}}\",\n  \"new_password\": \"nouveauMotDePasse123\",\n  \"refresh_token\": \"{{refreshToken}}\"\n}",
               "options": {
                 "raw": {
                   "language": "json"

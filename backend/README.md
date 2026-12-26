@@ -98,6 +98,11 @@ En deux mots :
 | Interludes | `GET` et `POST /api/interlude`, `PUT /api/interlude/{id}` | JWT ou PAT `interludes:*` + `X-Band-ID` |
 | Système | `GET /api/health` | publique |
 
+`PUT /api/user/password` ferme toutes les sessions du compte. Avec un `refresh_token` valide dans le corps, sa
+réponse contient la nouvelle session de l'appareil (`session`), sinon `session` vaut `null` et il faut se
+reconnecter. Les routes de compte et de groupe fermées aux PAT (`middleware.DenyPAT`) refusent
+ensuite les JWT émis avant le changement (`401`, code `SESSION_OUTDATED`).
+
 Trois règles transverses :
 
 - L'en-tête `Authorization` porte soit un JWT de session, soit un token d'accès personnel (PAT) :

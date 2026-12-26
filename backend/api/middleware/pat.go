@@ -16,7 +16,8 @@ type PATAccess struct {
 	scope string
 }
 
-// DenyPAT ferme la route aux PAT : seule une session JWT y accède.
+// DenyPAT ferme la route aux PAT : seule une session JWT y accède, et seulement si elle
+// a été émise après le dernier changement de mot de passe.
 var DenyPAT = PATAccess{}
 
 // RequireScope ouvre la route aux PAT qui couvrent le scope donné.

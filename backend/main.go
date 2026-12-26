@@ -87,7 +87,7 @@ func main() {
 
 	mux := newRouter(routerDeps{
 		auth:         middleware.JWTAuth(cfg.JWTSecret, userRepo, patAuth),
-		authUserOnly: middleware.JWTAuthUserOnly(cfg.JWTSecret, patAuth),
+		authUserOnly: middleware.JWTAuthUserOnly(cfg.JWTSecret, userRepo, patAuth),
 		admin:        middleware.AdminOnly(userRepo),
 		rateLimiter:  rateLimiter,
 
@@ -151,6 +151,8 @@ type routerDeps struct {
 
 // newRouter enregistre toutes les routes. Chaque route protégée déclare le scope
 // exigé d'un token d'accès personnel, ou middleware.DenyPAT pour les refuser tous.
+// DenyPAT refuse aussi un JWT émis avant le dernier changement de mot de passe : toute
+// route qui touche au compte, à ses accès ou à la composition d'un groupe doit l'utiliser.
 func newRouter(d routerDeps) *http.ServeMux {
 	bandsRead := middleware.RequireScope(model.ScopeBandsRead)
 	setlistsRead := middleware.RequireScope(model.ScopeSetlistsRead)

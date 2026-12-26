@@ -20,6 +20,12 @@
         INTERNAL_ERROR: 'Une erreur serveur s\'est produite. Réessayez dans un instant.',
     };
 
+    const notice = $derived(
+        page.url.searchParams.get('password') === 'changed'
+            ? 'Votre mot de passe a été modifié. Connectez-vous avec le nouveau.'
+            : googleMessage(page.url)
+    );
+
     const errorMessage = $derived(
         form
             ? (form.code && errorMessages[form.code]) ?? form.error ?? 'Une erreur inattendue s\'est produite.'
@@ -34,9 +40,9 @@
         </h2>
     </div>
 
-    {#if !form && googleMessage(page.url)}
+    {#if !form && notice}
         <p role="status" class="rounded-md bg-slate-100 p-3 text-center text-sm font-medium text-slate-700 dark:bg-slate-700 dark:text-slate-200">
-            {googleMessage(page.url)}
+            {notice}
         </p>
     {/if}
 

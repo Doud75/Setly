@@ -185,6 +185,12 @@ describe('départ vers Google', () => {
 		expect(event.fetch).not.toHaveBeenCalled();
 	});
 
+	it('mène à la connexion quand la session date d\'avant un changement de mot de passe', async () => {
+		const response = Response.json({ code: 'SESSION_OUTDATED' }, { status: 401 });
+		const event = fakeEvent({ fields: { mode: 'link' }, locals: { user }, response });
+		expect(await redirectOf(start, event)).toBe('/login?google=session');
+	});
+
 	it('revient à la page de départ quand Google est indisponible', async () => {
 		const { jar, values } = cookieJar();
 		const response = Response.json({ code: 'SERVICE_UNAVAILABLE' }, { status: 503 });
@@ -306,6 +312,7 @@ describe('retour de Google', () => {
 		['en double', 'PROVIDER_ALREADY_LINKED', 409, '/settings/account?google=already'],
 		['autre compte', 'FORBIDDEN', 403, '/settings/account?google=account'],
 		['déconnecté', 'UNAUTHORIZED', 401, '/login?google=session'],
+		['mot de passe changé', 'SESSION_OUTDATED', 401, '/login?google=session'],
 		['panne', 'SERVICE_UNAVAILABLE', 503, '/settings/account?google=unavailable']
 	])('liaison %s', async (_name, code, status, expected) => {
 		const { jar, values } = cookieJar({ google_oauth: link });
@@ -386,6 +393,7 @@ describe('proxy', () => {
 		'auth/google/callback',
 		'user/identities/google',
 		'user/identities/google/start',
+		'user/password',
 		'x%2F..%2Fauth/google/start',
 		'x%2F%252e%252e%2Fauth/google/start',
 		'auth%5Cgoogle%5Cstart',
@@ -399,13 +407,35 @@ describe('proxy', () => {
 		expect(backend).not.toHaveBeenCalled();
 	});
 
-	it.each(['auth/google/start', 'user/identities/google'])(
+	it.each(['auth/google/start', 'user/identities/google', 'user/password'])(
 		'relaie %s aux routes serveur',
 		async (path) => {
 			expect((await send(path, true)).status).toBe(200);
 			expect(String(backend.mock.calls[0][0])).toBe(`http://backend:8089/api/${path}`);
 		}
 	);
+
+	it.each([
+		['JWT antérieur au changement de mot de passe', 'SESSION_OUTDATED', 'jwt', 1],
+		['autre 401', 'UNAUTHORIZED', 'jwt', 0],
+		['JWT fourni par l\'appelant', 'SESSION_OUTDATED', null, 0]
+	])('%s : retire le cookie du JWT %#', async (_name, code, token, removals) => {
+		backend.mockResolvedValueOnce(Response.json({ code }, { status: 401 }));
+		const cookies = { delete: vi.fn() };
+		const response = await proxy({
+			request: new Request('http://localhost/api/user/api-tokens'),
+			params: { slug: 'user/api-tokens' },
+			locals: { token },
+			cookies,
+			getClientAddress: () => '203.0.113.1',
+			isSubRequest: false
+		} as never);
+		expect(response.status).toBe(401);
+		expect(await response.json()).toEqual({ code });
+		expect(cookies.delete.mock.calls).toEqual(
+			removals ? [['jwt_token', { path: '/' }]] : []
+		);
+	});
 
 	it.each(['x%2F..%2Fsong', '%2e%2e%2Fsong', 'song%5C1', 'song/%25zz'])(
 		'refuse le chemin ambigu %s, même en interne',

@@ -1,12 +1,13 @@
 import { error } from '@sveltejs/kit';
 import { env } from '$env/dynamic/private';
+import { isSessionOutdated } from '$lib/server/currentSession';
 import type { RequestHandler } from './$types';
 
 const BACKEND_URL = env.BACKEND_INTERNAL_URL || 'http://backend:8089/api';
 
 // Leurs réponses portent un `state`, un `signup_token` ou une session : seules nos
 // routes serveur les appellent, elles gardent ces valeurs dans des cookies `httpOnly`.
-const SERVER_ONLY = /\/(auth|user\/identities)\/google(\/|$)/;
+const SERVER_ONLY = /\/((auth|user\/identities)\/google|user\/password)(\/|$)/;
 
 /**
  * Construit l'URL du backend, ou retourne null si le chemin est refusé. Le contrôle
@@ -30,6 +31,7 @@ const handleProxy: RequestHandler = async ({
 	request,
 	params,
 	locals,
+	cookies,
 	getClientAddress,
 	isSubRequest
 }) => {
@@ -59,6 +61,12 @@ const handleProxy: RequestHandler = async ({
 			body: request.method !== 'GET' && request.method !== 'HEAD' ? request.body : null,
 			duplex: 'half'
 		});
+
+		// La prochaine requête renouvellera la session avec le refresh token, s'il est encore
+		// accepté, au lieu de représenter ce JWT jusqu'à son expiration.
+		if (locals.token && (await isSessionOutdated(res))) {
+			cookies.delete('jwt_token', { path: '/' });
+		}
 
 		// Recopie dans une Response à headers mutables : la Response brute de fetch()
 		// a des Headers immuables, et SvelteKit doit pouvoir y attacher les Set-Cookie

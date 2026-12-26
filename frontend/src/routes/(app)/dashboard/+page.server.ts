@@ -1,17 +1,20 @@
 import { fail, redirect } from '@sveltejs/kit';
+import { requireCurrentSession, withCurrentSession } from '$lib/server/currentSession';
 import { activateJoinedBand, loadInvitations } from '$lib/server/invitations';
 import { SESSION_COOKIE_MAX_AGE } from '$lib/server/session';
 import type { ReceivedInvitation } from '$lib/types';
 import type { Actions, PageServerLoad } from './$types';
 
-export const load: PageServerLoad = async ({ fetch, locals }) => {
+export const load: PageServerLoad = async ({ fetch, locals, url }) => {
     if (!locals.user) {
         throw redirect(303, '/login');
     }
 
     const [res, invitations] = await Promise.all([
         fetch('/api/user/bands'),
-        loadInvitations<ReceivedInvitation>(fetch, '/api/user/invitations')
+        withCurrentSession({ fetch, url }, (fetch) =>
+            loadInvitations<ReceivedInvitation>(fetch, '/api/user/invitations')
+        )
     ]);
     if (!res.ok) {
         return { bands: [], invitations };
@@ -25,7 +28,7 @@ export const load: PageServerLoad = async ({ fetch, locals }) => {
     };
 };
 
-export const actions: Actions = {
+export const actions = requireCurrentSession({
     createBand: async ({ request, fetch, cookies }) => {
         const formData = await request.formData();
         const name = formData.get('name')?.toString()?.trim() ?? '';
@@ -179,4 +182,4 @@ export const actions: Actions = {
 
         throw redirect(303, `/dashboard?left=${encodeURIComponent(bandName)}`);
     }
-};
+} satisfies Actions);

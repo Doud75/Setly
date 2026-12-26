@@ -56,6 +56,20 @@ func (mr *MockRefreshTokenRepositoryMockRecorder) CleanExpiredTokens(ctx any) *g
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CleanExpiredTokens", reflect.TypeOf((*MockRefreshTokenRepository)(nil).CleanExpiredTokens), ctx)
 }
 
+// CreatePasswordSession mocks base method.
+func (m *MockRefreshTokenRepository) CreatePasswordSession(ctx context.Context, userID int, passwordHash, tokenHash string, expiresAt time.Time) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "CreatePasswordSession", ctx, userID, passwordHash, tokenHash, expiresAt)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// CreatePasswordSession indicates an expected call of CreatePasswordSession.
+func (mr *MockRefreshTokenRepositoryMockRecorder) CreatePasswordSession(ctx, userID, passwordHash, tokenHash, expiresAt any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CreatePasswordSession", reflect.TypeOf((*MockRefreshTokenRepository)(nil).CreatePasswordSession), ctx, userID, passwordHash, tokenHash, expiresAt)
+}
+
 // CreateUserSession mocks base method.
 func (m *MockRefreshTokenRepository) CreateUserSession(ctx context.Context, userID int, tokenHash string, expiresAt time.Time) error {
 	m.ctrl.T.Helper()
