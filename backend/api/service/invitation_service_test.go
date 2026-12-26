@@ -135,19 +135,23 @@ func TestInvitationService_AcceptInvitation(t *testing.T) {
 			AddUserToBand(ctx, 42, 10, "member").
 			Return(nil)
 
-		mockUserRepo.EXPECT().
-			FindBandsWithRoleByUserID(ctx, 42).
-			Return([]model.BandWithRole{{ID: 10, Name: "The Beatles", IsDefault: false}}, nil)
-		mockUserRepo.EXPECT().
-			SetDefaultBand(ctx, 42, 10).
-			Return(nil)
-
 		res, err := svc.AcceptInvitation(ctx, "testtoken", 42)
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
 		if res.BandID != 10 {
 			t.Errorf("expected band ID 10, got %d", res.BandID)
+		}
+	})
+
+	t.Run("JoinedMeanwhile", func(t *testing.T) {
+		detail := &model.InvitationDetail{Token: "testtoken", BandID: 10, Role: "member", ExpiresAt: time.Now().Add(time.Hour)}
+		mockInvRepo.EXPECT().GetByToken(ctx, "testtoken").Return(detail, nil)
+		mockUserRepo.EXPECT().IsUserInBand(ctx, 42, 10).Return(false, nil)
+		mockUserRepo.EXPECT().AddUserToBand(ctx, 42, 10, "member").Return(repository.ErrAlreadyMember)
+
+		if _, err := svc.AcceptInvitation(ctx, "testtoken", 42); !errors.Is(err, ErrAlreadyBandMember) {
+			t.Errorf("expected ErrAlreadyBandMember, got %v", err)
 		}
 	})
 

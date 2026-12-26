@@ -29,16 +29,17 @@ func main() {
 	emailRepo := &repository.PgUserEmailRepository{DB: dbPool}
 	invitationRepo := &repository.PgInvitationRepository{DB: dbPool}
 	app := newApp(cfg, cache.NewClient(cfg.RedisURL), repositories{
-		users:         &repository.PgUserRepository{DB: dbPool},
-		refreshTokens: refreshTokenRepo,
-		emails:        emailRepo,
-		interludes:    &repository.PgInterludeRepository{DB: dbPool},
-		infos:         &repository.PgInfoRepository{DB: dbPool},
-		songs:         &repository.PgSongRepository{DB: dbPool},
-		setlists:      &repository.PgSetlistRepository{DB: dbPool},
-		invitations:   invitationRepo,
-		apiTokens:     &repository.PgAPITokenRepository{DB: dbPool},
-		identities:    &repository.PgUserIdentityRepository{DB: dbPool},
+		users:             &repository.PgUserRepository{DB: dbPool},
+		refreshTokens:     refreshTokenRepo,
+		emails:            emailRepo,
+		interludes:        &repository.PgInterludeRepository{DB: dbPool},
+		infos:             &repository.PgInfoRepository{DB: dbPool},
+		songs:             &repository.PgSongRepository{DB: dbPool},
+		setlists:          &repository.PgSetlistRepository{DB: dbPool},
+		invitations:       invitationRepo,
+		memberInvitations: &repository.PgMemberInvitationRepository{DB: dbPool},
+		apiTokens:         &repository.PgAPITokenRepository{DB: dbPool},
+		identities:        &repository.PgUserIdentityRepository{DB: dbPool},
 	})
 
 	go func() {
@@ -59,16 +60,17 @@ func main() {
 }
 
 type repositories struct {
-	users         repository.UserRepository
-	refreshTokens repository.RefreshTokenRepository
-	emails        repository.UserEmailRepository
-	interludes    repository.InterludeRepository
-	infos         repository.InfoRepository
-	songs         repository.SongRepository
-	setlists      repository.SetlistRepository
-	invitations   repository.InvitationRepository
-	apiTokens     repository.APITokenRepository
-	identities    repository.UserIdentityRepository
+	users             repository.UserRepository
+	refreshTokens     repository.RefreshTokenRepository
+	emails            repository.UserEmailRepository
+	interludes        repository.InterludeRepository
+	infos             repository.InfoRepository
+	songs             repository.SongRepository
+	setlists          repository.SetlistRepository
+	invitations       repository.InvitationRepository
+	memberInvitations repository.MemberInvitationRepository
+	apiTokens         repository.APITokenRepository
+	identities        repository.UserIdentityRepository
 }
 
 // newApp câble les services et les handlers, puis enregistre les routes.
@@ -82,10 +84,11 @@ func newApp(cfg config.Config, redisClient *redis.Client, repos repositories) *h
 	emailService := newEmailService(cfg, service.EmailService{Users: repos.users, Emails: repos.emails, Redis: redisClient})
 
 	userService := service.UserService{
-		UserRepo:         repos.users,
-		RefreshTokenRepo: repos.refreshTokens,
-		JWTSecret:        cfg.JWTSecret,
-		Email:            emailService,
+		UserRepo:             repos.users,
+		RefreshTokenRepo:     repos.refreshTokens,
+		MemberInvitationRepo: repos.memberInvitations,
+		JWTSecret:            cfg.JWTSecret,
+		Email:                emailService,
 	}
 	authService := service.AuthService{
 		UserRepo:         repos.users,
@@ -107,7 +110,7 @@ func newApp(cfg config.Config, redisClient *redis.Client, repos repositories) *h
 	setlistService := service.SetlistService{SetlistRepo: repos.setlists, InterludeRepo: repos.interludes, SongRepo: repos.songs, Cache: redisClient}
 	setlistHandler := handler.SetlistHandler{SetlistService: setlistService}
 
-	invitationService := service.InvitationService{InvitationRepo: repos.invitations, UserRepo: repos.users}
+	invitationService := service.InvitationService{InvitationRepo: repos.invitations, MemberInvitationRepo: repos.memberInvitations, UserRepo: repos.users}
 	invitationHandler := handler.InvitationHandler{InvitationService: invitationService}
 
 	apiTokenService := service.APITokenService{APITokenRepo: repos.apiTokens}
@@ -244,6 +247,10 @@ func newRouter(d routerDeps) *http.ServeMux {
 	mux.Handle("GET /api/user/bands", d.authUserOnly(bandsRead, handler.Wrap(d.bandHandler.GetUserBands)))
 	mux.Handle("PUT /api/user/default-band", d.authUserOnly(middleware.DenyPAT, handler.Wrap(d.bandHandler.SetDefaultBand)))
 
+	mux.Handle("GET /api/user/invitations", d.authUserOnly(middleware.DenyPAT, handler.Wrap(d.invitationHandler.ListReceived)))
+	mux.Handle("POST /api/user/invitations/{id}/accept", d.authUserOnly(middleware.DenyPAT, handler.Wrap(d.invitationHandler.AcceptReceived)))
+	mux.Handle("DELETE /api/user/invitations/{id}", d.authUserOnly(middleware.DenyPAT, handler.Wrap(d.invitationHandler.DeclineReceived)))
+
 	mux.Handle("POST /api/user/api-tokens", d.authUserOnly(middleware.DenyPAT, handler.Wrap(d.apiTokenHandler.Create)))
 	mux.Handle("GET /api/user/api-tokens", d.authUserOnly(middleware.DenyPAT, handler.Wrap(d.apiTokenHandler.List)))
 	mux.Handle("DELETE /api/user/api-tokens/{id}", d.authUserOnly(middleware.DenyPAT, handler.Wrap(d.apiTokenHandler.Revoke)))
@@ -275,6 +282,8 @@ func newRouter(d routerDeps) *http.ServeMux {
 	mux.Handle("DELETE /api/bands/{bandId}/members/me", d.authUserOnly(middleware.DenyPAT, handler.Wrap(d.bandHandler.LeaveBand)))
 
 	mux.Handle("POST /api/bands/{bandId}/invitations", d.auth(middleware.DenyPAT, d.admin(handler.Wrap(d.invitationHandler.CreateInvitation))))
+	mux.Handle("GET /api/bands/{bandId}/member-invitations", d.auth(middleware.DenyPAT, d.admin(handler.Wrap(d.invitationHandler.ListPending))))
+	mux.Handle("DELETE /api/bands/{bandId}/member-invitations/{id}", d.auth(middleware.DenyPAT, d.admin(handler.Wrap(d.invitationHandler.CancelPending))))
 	mux.Handle("GET /api/invitations/{token}", handler.Wrap(d.invitationHandler.GetInvitation))
 	mux.Handle("POST /api/invitations/{token}/accept", d.authUserOnly(middleware.DenyPAT, handler.Wrap(d.invitationHandler.AcceptInvitation)))
 

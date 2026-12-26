@@ -29,7 +29,8 @@ const (
 type Middleware func(access PATAccess, next http.Handler) http.Handler
 
 // JWTAuth authentifie l'appelant (JWT de session ou token d'accès personnel) et
-// vérifie qu'il appartient au groupe de l'en-tête X-Band-ID.
+// vérifie qu'il appartient au groupe de l'en-tête X-Band-ID. Si l'URL désigne aussi un
+// groupe, ce doit être le même : la requête n'agit jamais sur un autre groupe que le sien.
 func JWTAuth(jwtSecret string, userRepo repository.UserRepository, pat PATAuth) Middleware {
 	return func(access PATAccess, next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -46,6 +47,10 @@ func JWTAuth(jwtSecret string, userRepo repository.UserRepository, pat PATAuth) 
 			bandID, err := strconv.Atoi(bandIDStr)
 			if err != nil {
 				apierror.Write(w, apierror.InvalidRequest("En-tête X-Band-ID invalide."))
+				return
+			}
+			if pathBandID := r.PathValue("bandId"); pathBandID != "" && pathBandID != strconv.Itoa(bandID) {
+				apierror.Write(w, apierror.InvalidRequest("Le groupe de l'URL n'est pas le groupe actif. Rechargez la page."))
 				return
 			}
 

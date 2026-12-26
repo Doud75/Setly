@@ -117,3 +117,90 @@ func (h InvitationHandler) AcceptInvitation(w http.ResponseWriter, r *http.Reque
 	})
 	return nil
 }
+
+// ListReceived liste les invitations en attente de l'utilisateur connecté.
+func (h InvitationHandler) ListReceived(w http.ResponseWriter, r *http.Request) error {
+	userID, err := GetUserID(r)
+	if err != nil {
+		return err
+	}
+
+	invitations, err := h.InvitationService.ListReceivedInvitations(r.Context(), userID)
+	if err != nil {
+		return mapInvitationError(err, "récupération des invitations reçues")
+	}
+
+	RespondOK(w, invitations)
+	return nil
+}
+
+func (h InvitationHandler) AcceptReceived(w http.ResponseWriter, r *http.Request) error {
+	userID, err := GetUserID(r)
+	if err != nil {
+		return err
+	}
+	invitationID, err := GetIntParam(r, "id")
+	if err != nil {
+		return err
+	}
+
+	band, err := h.InvitationService.AcceptReceivedInvitation(r.Context(), invitationID, userID)
+	if err != nil {
+		return mapInvitationError(err, "acceptation de l'invitation")
+	}
+
+	RespondOK(w, AcceptInvitationResponse{Success: true, BandID: band.ID, BandName: band.Name})
+	return nil
+}
+
+func (h InvitationHandler) DeclineReceived(w http.ResponseWriter, r *http.Request) error {
+	userID, err := GetUserID(r)
+	if err != nil {
+		return err
+	}
+	invitationID, err := GetIntParam(r, "id")
+	if err != nil {
+		return err
+	}
+
+	if err := h.InvitationService.DeclineReceivedInvitation(r.Context(), invitationID, userID); err != nil {
+		return mapInvitationError(err, "refus de l'invitation")
+	}
+
+	RespondNoContent(w)
+	return nil
+}
+
+// ListPending liste les invitations en attente du groupe actif.
+func (h InvitationHandler) ListPending(w http.ResponseWriter, r *http.Request) error {
+	bandID, err := GetBandID(r)
+	if err != nil {
+		return err
+	}
+
+	invitations, err := h.InvitationService.ListPendingInvitations(r.Context(), bandID)
+	if err != nil {
+		return mapInvitationError(err, "récupération des invitations du groupe")
+	}
+
+	RespondOK(w, invitations)
+	return nil
+}
+
+func (h InvitationHandler) CancelPending(w http.ResponseWriter, r *http.Request) error {
+	bandID, err := GetBandID(r)
+	if err != nil {
+		return err
+	}
+	invitationID, err := GetIntParam(r, "id")
+	if err != nil {
+		return err
+	}
+
+	if err := h.InvitationService.CancelPendingInvitation(r.Context(), invitationID, bandID); err != nil {
+		return mapInvitationError(err, "annulation de l'invitation")
+	}
+
+	RespondNoContent(w)
+	return nil
+}
