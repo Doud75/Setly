@@ -218,22 +218,15 @@ func (s *EmailService) prepare(ctx context.Context, by EmailRequester, username,
 		{totalEmailLimit, ""},
 		{recipientEmailLimit, mailbox(email)},
 	} {
-		// Hachée : ni adresse email ni adresse IP dans les clés de Redis.
-		key := "email:sends:" + limited.limit.name + ":" + sha256Hex(limited.value)
-		count, err := cache.Count(ctx, s.Redis, key, limited.limit.window)
+		exceeded, err := s.exceeds(ctx, limited.limit, limited.value)
 		if err != nil {
 			return mailer.Message{}, err
 		}
-		if count <= limited.limit.max {
+		if !exceeded {
 			continue
 		}
-		switch limited.limit {
-		case recipientEmailLimit:
+		if limited.limit == recipientEmailLimit {
 			return mailer.Message{}, errRecipientLimit
-		case totalEmailLimit:
-			if count == limited.limit.max+1 { // une seule fois par période
-				log.Printf("[ERROR][email] limite totale de %d emails par heure atteinte", totalEmailLimit.max)
-			}
 		}
 		return mailer.Message{}, ErrTooManyEmails
 	}
@@ -245,6 +238,20 @@ func (s *EmailService) prepare(ctx context.Context, by EmailRequester, username,
 	}
 	// Dans le fragment : le navigateur ne l'envoie à aucun serveur.
 	return confirmationMessage(email, username, s.PublicURL+confirmEmailPath+"#"+token), nil
+}
+
+// exceeds compte un envoi et indique s'il dépasse la limite.
+func (s *EmailService) exceeds(ctx context.Context, limit emailLimit, value string) (bool, error) {
+	// Hachée : ni adresse email ni adresse IP dans les clés de Redis.
+	key := "email:sends:" + limit.name + ":" + sha256Hex(value)
+	count, err := cache.Count(ctx, s.Redis, key, limit.window)
+	if err != nil {
+		return false, err
+	}
+	if limit == totalEmailLimit && count == limit.max+1 { // une seule fois par période
+		log.Printf("[ERROR][email] limite totale de %d emails par heure atteinte", limit.max)
+	}
+	return count > limit.max, nil
 }
 
 // network regroupe les adresses IPv6 d'un même client, qui dispose de tout un /64.

@@ -14,7 +14,7 @@
         code?: string;
     } | null;
 
-    let { form, data }: { form: ActionData; data: { redirectTo?: string; googleEnabled: boolean; passkeyEnabled: boolean } } = $props();
+    let { form, data }: { form: ActionData; data: { redirectTo?: string; googleEnabled: boolean; passkeyEnabled: boolean; emailEnabled: boolean } } = $props();
 
     const errorMessages: Record<string, string> = {
         INVALID_CREDENTIALS: 'Identifiant ou mot de passe incorrect.',
@@ -67,6 +67,11 @@
             required
         />
         <Input label="Mot de passe" id="password" name="password" type="password" autocomplete="current-password" required togglePasswordVisibility={true}/>
+        {#if data.emailEnabled}
+            <p class="text-right text-sm">
+                <a href="/forgot-password" class="font-semibold text-indigo-500 hover:text-indigo-400">Mot de passe oublié ?</a>
+            </p>
+        {/if}
 
         {#if errorMessage}
             <p class="rounded-md bg-red-50 p-3 text-center text-sm font-medium text-red-600 dark:bg-red-900/20 dark:text-red-400">

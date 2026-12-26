@@ -7,6 +7,8 @@ import "time"
 type EmailStatus struct {
 	Email   *string `json:"email"`
 	Pending *string `json:"pending_email"`
+	// RemovedOnPasswordChange : compte créé par un admin. Voir newPasswordColumns.
+	RemovedOnPasswordChange bool `json:"removed_on_password_change,omitempty"`
 }
 
 // EmailConfirmation est une demande en attente. Seul le hash du token est conservé.

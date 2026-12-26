@@ -50,7 +50,7 @@
 <section id="email" class="mx-auto mt-8 max-w-3xl rounded-xl bg-white p-6 shadow-lg dark:bg-slate-800">
 	<h2 class="text-xl font-semibold text-slate-800 dark:text-slate-100">Adresse email</h2>
 	<p class="mt-1 text-sm text-slate-500 dark:text-slate-400">
-		Facultative et visible par vous seul. Elle servira à récupérer votre compte si vous oubliez votre
+		Facultative et visible par vous seul. Elle permet de récupérer votre compte si vous oubliez votre
 		mot de passe.
 	</p>
 

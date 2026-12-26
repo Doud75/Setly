@@ -98,7 +98,7 @@ Redis est nécessaire à cette connexion. En production, ces variables vont dans
 
 #### Envoi d'emails (facultatif)
 
-Les membres peuvent ajouter une adresse email à leur compte, confirmée par un lien. Elle servira à récupérer un compte dont le mot de passe est oublié ([#148](https://github.com/Doud75/Setly/issues/148)). Sans configuration complète, l'interface n'en parle pas et tout le reste fonctionne.
+Les membres peuvent ajouter une adresse email à leur compte, confirmée par un lien. Elle permet de récupérer un compte dont le mot de passe est oublié, avec « Mot de passe oublié ? » sur la page de connexion. Sans configuration complète, l'interface n'en parle pas et tout le reste fonctionne.
 
 ```bash
 SMTP_HOST=<serveur du service d'envoi>
@@ -114,13 +114,25 @@ ORIGIN=https://votre-domaine
 *   Redis est nécessaire : il compte les envois et les essais de mot de passe.
 *   En production, ces variables vont dans le `.env` du serveur, lu par le backend et le frontend.
 *   Une valeur invalide désactive aussi les emails : le backend démarre normalement et l'indique dans une ligne `[email]`. L'interface suit ce que le backend a réellement activé.
-*   Au plus 200 emails de confirmation partent par heure. Une ligne `[email] limite totale` apparaît dans les journaux quand ce nombre est atteint.
+*   Au plus 200 emails de confirmation et de réinitialisation partent par heure. Une ligne `[email] limite totale` apparaît dans les journaux quand ce nombre est atteint.
 
 Avant d'activer l'envoi en production, le mainteneur doit :
 
 1.  **Choisir un service d'envoi** compatible SMTP avec authentification, et vérifier où il héberge les données et ses quotas.
 2.  **Configurer le DNS du domaine** d'envoi avec les enregistrements donnés par ce service : SPF, DKIM et DMARC. Sans eux, les emails finissent en spam ou sont refusés.
 3.  **Mettre à jour la politique de confidentialité** : adresse email facultative, utilisée seulement pour la récupération du compte et les avertissements de sécurité, transmise au service d'envoi, et supprimable depuis « Mon Compte ».
+
+#### Mot de passe oublié d'un compte sans email
+
+Sur le serveur, dans le dossier du `docker-compose.yml`, cette commande crée un lien pour un compte :
+
+```bash
+docker compose exec backend ./main reset-link <nom d'utilisateur>
+```
+
+⚠️ **Vérifiez d'abord l'identité de la personne**, de vive voix par exemple : ce lien donne accès au compte. Un message venant d'une adresse ou d'un numéro inconnu ne suffit pas. Envoyez le lien à cette personne seulement.
+
+Le lien est valable 1 heure, ne sert qu'une fois et remplace le précédent. La commande fonctionne sans configuration SMTP ; elle demande seulement `ORIGIN`, l'adresse publique du site.
 
 #### Passkeys (facultatif)
 

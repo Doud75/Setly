@@ -120,13 +120,15 @@ var protectedRoutes = map[string]routePolicy{
 }
 
 var publicRoutes = map[string]bool{
-	"/api/auth/login":              true,
-	"/api/auth/signup":             true,
-	"/api/auth/refresh":            true,
-	"/api/auth/logout":             true,
-	"/api/health":                  true,
-	"GET /api/features":            true,
-	"GET /api/invitations/{token}": true,
+	"/api/auth/login":                true,
+	"/api/auth/signup":               true,
+	"/api/auth/refresh":              true,
+	"/api/auth/logout":               true,
+	"/api/health":                    true,
+	"POST /api/auth/password/forgot": true,
+	"POST /api/auth/password/reset":  true,
+	"GET /api/features":              true,
+	"GET /api/invitations/{token}":   true,
 
 	"POST /api/auth/google/start":           true,
 	"POST /api/auth/google/callback":        true,
@@ -463,6 +465,7 @@ type appFixture struct {
 	emails            *mocks.MockUserEmailRepository
 	memberInvitations *mocks.MockMemberInvitationRepository
 	passkeys          *mocks.MockUserPasskeyRepository
+	passwordResets    *mocks.MockPasswordResetRepository
 }
 
 // newAppFixture câble la vraie application. Le port 1 n'écoute pas : aucun email ne part.
@@ -477,6 +480,7 @@ func newAppFixture(t *testing.T, smtpPort string, configure ...func(*config.Conf
 		sessions: mocks.NewMockRefreshTokenRepository(ctrl), emails: mocks.NewMockUserEmailRepository(ctrl),
 		memberInvitations: mocks.NewMockMemberInvitationRepository(ctrl),
 		passkeys:          mocks.NewMockUserPasskeyRepository(ctrl),
+		passwordResets:    mocks.NewMockPasswordResetRepository(ctrl),
 	}
 	cfg := config.Config{
 		JWTSecret: "secret", TrustedProxies: "10.0.0.0/8",
@@ -487,7 +491,7 @@ func newAppFixture(t *testing.T, smtpPort string, configure ...func(*config.Conf
 	for _, c := range configure {
 		c(&cfg)
 	}
-	f.ServeMux = newApp(cfg, client, repositories{users: f.users, refreshTokens: f.sessions, emails: f.emails, passkeys: f.passkeys, memberInvitations: f.memberInvitations})
+	f.ServeMux = newApp(cfg, client, repositories{users: f.users, refreshTokens: f.sessions, emails: f.emails, passkeys: f.passkeys, memberInvitations: f.memberInvitations, passwordResets: f.passwordResets})
 	return f
 }
 
@@ -749,8 +753,74 @@ func TestCleanExpired(t *testing.T) {
 	log.SetOutput(io.Discard)
 	defer log.SetOutput(os.Stderr)
 	var done []string
-	cleanExpired(context.Background(), fakeCleaner{"sessions", &done}, fakeCleaner{"invitations", &done}, fakeCleaner{"emails", &done})
-	if want := []string{"sessions", "invitations", "emails"}; !slices.Equal(done, want) {
+	cleanExpired(context.Background(), fakeCleaner{"sessions", &done}, fakeCleaner{"invitations", &done}, fakeCleaner{"emails", &done}, fakeCleaner{"resets", &done})
+	if want := []string{"sessions", "invitations", "emails", "resets"}; !slices.Equal(done, want) {
 		t.Errorf("nettoyages = %v, attendu %v", done, want)
+	}
+}
+
+func TestApp_PasswordReset(t *testing.T) {
+	t.Run("demande", func(t *testing.T) {
+		f := newAppFixture(t, "1")
+		searched := make(chan struct{})
+		f.passwordResets.EXPECT().FindTarget(gomock.Any(), "zoe").DoAndReturn(func(context.Context, string) (model.PasswordResetTarget, error) {
+			close(searched)
+			return model.PasswordResetTarget{}, repository.ErrPasswordResetTarget
+		})
+		if rec := f.send("POST", "/api/auth/password/forgot", `{"identifier":"zoe"}`, ""); rec.Code != http.StatusNoContent || rec.Body.Len() != 0 {
+			t.Errorf("statut %d: %s", rec.Code, rec.Body)
+		}
+		select {
+		case <-searched:
+		case <-time.After(10 * time.Second):
+			t.Fatal("la demande est perdue")
+		}
+	})
+	t.Run("sans emails : la demande n'existe pas, le lien du serveur marche", func(t *testing.T) {
+		f := newAppFixture(t, "1", func(cfg *config.Config) { cfg.SMTPHost = "" })
+		if rec := f.send("POST", "/api/auth/password/forgot", `{"identifier":"zoe"}`, ""); rec.Code != http.StatusNotFound {
+			t.Errorf("demande: statut %d", rec.Code)
+		}
+		f.passwordResets.EXPECT().FindUserID(gomock.Any(), gomock.Any()).Return(7, nil)
+		f.users.EXPECT().FindBandsWithRoleByUserID(gomock.Any(), 7).Return(nil, nil)
+		f.passwordResets.EXPECT().Reset(gomock.Any(), gomock.Any()).Return(model.PasswordResetResult{}, nil)
+		rec := f.send("POST", "/api/auth/password/reset", `{"token":"T","new_password":"Password123!"}`, "")
+		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"refresh_token"`) || rec.Header().Get("Cache-Control") != "no-store" {
+			t.Errorf("statut %d: %s", rec.Code, rec.Body)
+		}
+	})
+	t.Run("lien refusé", func(t *testing.T) {
+		f := newAppFixture(t, "1")
+		f.passwordResets.EXPECT().FindUserID(gomock.Any(), gomock.Any()).Return(0, repository.ErrInvalidPasswordReset)
+		rec := f.send("POST", "/api/auth/password/reset", `{"token":"T","new_password":"Password123!"}`, "")
+		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "INVALID_PASSWORD_RESET") {
+			t.Errorf("statut %d: %s", rec.Code, rec.Body)
+		}
+	})
+}
+
+func TestRunCommand(t *testing.T) {
+	ctx := context.Background()
+	ctrl := gomock.NewController(t)
+	users, resets := mocks.NewMockUserRepository(ctrl), mocks.NewMockPasswordResetRepository(ctrl)
+	svc := service.PasswordResetService{Users: service.UserService{UserRepo: users}, Resets: resets}
+
+	var out bytes.Buffer
+	for name, c := range map[string]struct {
+		args   []string
+		origin string
+	}{
+		"sans nom":          {[]string{"reset-link"}, "https://setly.test"},
+		"commande inconnue": {[]string{"autre", "zoe"}, "https://setly.test"},
+		"adresse manquante": {[]string{"reset-link", "zoe"}, ""},
+	} {
+		if err := runCommand(ctx, c.args, c.origin, svc, &out); err == nil || out.Len() != 0 {
+			t.Errorf("%s: %v, %q", name, err, out.String())
+		}
+	}
+	users.EXPECT().FindUserByUsername(ctx, "zoe").Return(model.User{ID: 7, Username: "zoe"}, nil)
+	resets.EXPECT().Save(ctx, gomock.Any()).Return(nil)
+	if err := runCommand(ctx, []string{"reset-link", "zoe"}, "https://setly.test/", svc, &out); err != nil || !strings.Contains(out.String(), "\nhttps://setly.test/reset-password#") {
+		t.Errorf("%v, %q", err, out.String())
 	}
 }

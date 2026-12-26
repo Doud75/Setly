@@ -2,9 +2,12 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
+	"os"
 	"setlist/api/handler"
 	"setlist/api/middleware"
 	"setlist/api/model"
@@ -25,6 +28,20 @@ func main() {
 	dbPool := db.NewConnection(cfg.DatabaseURL)
 	defer dbPool.Close()
 
+	passwordResetRepo := &repository.PgPasswordResetRepository{DB: dbPool}
+	if len(os.Args) > 1 {
+		resets := service.PasswordResetService{
+			Users:  service.UserService{UserRepo: &repository.PgUserRepository{DB: dbPool}},
+			Resets: passwordResetRepo,
+		}
+		if err := runCommand(context.Background(), os.Args[1:], cfg.PublicURL, resets, os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, "Erreur :", err)
+			dbPool.Close()
+			os.Exit(1)
+		}
+		return
+	}
+
 	refreshTokenRepo := &repository.PgRefreshTokenRepository{DB: dbPool}
 	emailRepo := &repository.PgUserEmailRepository{DB: dbPool}
 	invitationRepo := &repository.PgInvitationRepository{DB: dbPool}
@@ -41,14 +58,15 @@ func main() {
 		apiTokens:         &repository.PgAPITokenRepository{DB: dbPool},
 		identities:        &repository.PgUserIdentityRepository{DB: dbPool},
 		passkeys:          &repository.PgUserPasskeyRepository{DB: dbPool},
+		passwordResets:    passwordResetRepo,
 	})
 
 	go func() {
-		cleanExpired(context.Background(), refreshTokenRepo, invitationRepo, emailRepo)
+		cleanExpired(context.Background(), refreshTokenRepo, invitationRepo, emailRepo, passwordResetRepo)
 		ticker := time.NewTicker(24 * time.Hour)
 		defer ticker.Stop()
 		for range ticker.C {
-			cleanExpired(context.Background(), refreshTokenRepo, invitationRepo, emailRepo)
+			cleanExpired(context.Background(), refreshTokenRepo, invitationRepo, emailRepo, passwordResetRepo)
 		}
 	}()
 
@@ -58,6 +76,29 @@ func main() {
 	if err := http.ListenAndServe(address, app); err != nil {
 		log.Fatalf("Could not start server: %s\n", err)
 	}
+}
+
+const usage = "commandes : reset-link <nom d'utilisateur>"
+
+// runCommand exécute une commande lancée sur le serveur, au lieu de démarrer l'API.
+func runCommand(ctx context.Context, args []string, origin string, resets service.PasswordResetService, out io.Writer) error {
+	if len(args) != 2 || args[0] != "reset-link" {
+		return errors.New(usage)
+	}
+	publicURL, err := service.ParsePublicURL(origin)
+	if err != nil {
+		return err
+	}
+	resets.PublicURL = publicURL
+	link, err := resets.CreateLink(ctx, args[1])
+	if errors.Is(err, service.ErrUserNotFound) {
+		return errors.New("aucun compte ne porte ce nom d'utilisateur")
+	}
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintf(out, "Lien pour « %s », valable 1 heure et une seule fois :\n%s\n", args[1], link)
+	return err
 }
 
 type repositories struct {
@@ -73,6 +114,7 @@ type repositories struct {
 	apiTokens         repository.APITokenRepository
 	identities        repository.UserIdentityRepository
 	passkeys          repository.UserPasskeyRepository
+	passwordResets    repository.PasswordResetRepository
 }
 
 // newApp câble les services et les handlers, puis enregistre les routes.
@@ -126,6 +168,11 @@ func newApp(cfg config.Config, redisClient *redis.Client, repos repositories) *h
 		GoogleEnabled: cfg.GoogleEnabled(),
 	})
 
+	passwordResetService := service.PasswordResetService{Users: userService, Resets: repos.passwordResets, Email: emailService}
+	if emailService != nil {
+		passwordResetService.PublicURL = emailService.PublicURL
+	}
+
 	identityService := service.IdentityService{
 		Users:      userService,
 		Identities: repos.identities,
@@ -146,21 +193,22 @@ func newApp(cfg config.Config, redisClient *redis.Client, repos repositories) *h
 		admin:        middleware.AdminOnly(repos.users),
 		rateLimiter:  rateLimiter,
 
-		userHandler:       userHandler,
-		authHandler:       authHandler,
-		bandHandler:       bandHandler,
-		infoHandler:       infoHandler,
-		invitationHandler: invitationHandler,
-		setlistHandler:    setlistHandler,
-		songHandler:       songHandler,
-		interludeHandler:  interludeHandler,
-		apiTokenHandler:   apiTokenHandler,
-		identityHandler:   identityHandler,
-		googleEnabled:     cfg.GoogleEnabled(),
-		emailHandler:      handler.EmailHandler{EmailService: emailService, ClientIP: rateLimiter.ClientIP},
-		emailEnabled:      emailService != nil,
-		passkeyHandler:    handler.PasskeyHandler{PasskeyService: passkeyService},
-		passkeyEnabled:    passkeyService != nil,
+		userHandler:          userHandler,
+		authHandler:          authHandler,
+		bandHandler:          bandHandler,
+		infoHandler:          infoHandler,
+		invitationHandler:    invitationHandler,
+		setlistHandler:       setlistHandler,
+		songHandler:          songHandler,
+		interludeHandler:     interludeHandler,
+		apiTokenHandler:      apiTokenHandler,
+		identityHandler:      identityHandler,
+		googleEnabled:        cfg.GoogleEnabled(),
+		emailHandler:         handler.EmailHandler{EmailService: emailService, ClientIP: rateLimiter.ClientIP},
+		emailEnabled:         emailService != nil,
+		passwordResetHandler: handler.PasswordResetHandler{PasswordResetService: passwordResetService, ClientIP: rateLimiter.ClientIP},
+		passkeyHandler:       handler.PasskeyHandler{PasskeyService: passkeyService},
+		passkeyEnabled:       passkeyService != nil,
 	})
 }
 
@@ -170,6 +218,7 @@ func cleanExpired(
 	refreshTokens interface{ CleanExpiredTokens(context.Context) error },
 	invitations interface{ CleanExpiredInvitations(context.Context) error },
 	emails interface{ CleanExpired(context.Context) error },
+	passwordResets interface{ CleanExpired(context.Context) error },
 ) {
 	if err := refreshTokens.CleanExpiredTokens(ctx); err != nil {
 		log.Printf("[cleanup] refresh tokens: %v", err)
@@ -179,6 +228,9 @@ func cleanExpired(
 	}
 	if err := emails.CleanExpired(ctx); err != nil {
 		log.Printf("[cleanup] confirmations d'email: %v", err)
+	}
+	if err := passwordResets.CleanExpired(ctx); err != nil {
+		log.Printf("[cleanup] liens de réinitialisation: %v", err)
 	}
 }
 
@@ -240,21 +292,22 @@ type routerDeps struct {
 	admin        func(http.Handler) http.Handler
 	rateLimiter  *middleware.RateLimiter
 
-	userHandler       handler.UserHandler
-	authHandler       handler.AuthHandler
-	bandHandler       handler.BandHandler
-	infoHandler       handler.InfoHandler
-	invitationHandler handler.InvitationHandler
-	setlistHandler    handler.SetlistHandler
-	songHandler       handler.SongHandler
-	interludeHandler  handler.InterludeHandler
-	apiTokenHandler   handler.APITokenHandler
-	identityHandler   handler.IdentityHandler
-	googleEnabled     bool
-	emailHandler      handler.EmailHandler
-	emailEnabled      bool
-	passkeyHandler    handler.PasskeyHandler
-	passkeyEnabled    bool
+	userHandler          handler.UserHandler
+	authHandler          handler.AuthHandler
+	bandHandler          handler.BandHandler
+	infoHandler          handler.InfoHandler
+	invitationHandler    handler.InvitationHandler
+	setlistHandler       handler.SetlistHandler
+	songHandler          handler.SongHandler
+	interludeHandler     handler.InterludeHandler
+	apiTokenHandler      handler.APITokenHandler
+	identityHandler      handler.IdentityHandler
+	googleEnabled        bool
+	emailHandler         handler.EmailHandler
+	emailEnabled         bool
+	passwordResetHandler handler.PasswordResetHandler
+	passkeyHandler       handler.PasskeyHandler
+	passkeyEnabled       bool
 }
 
 // newRouter enregistre toutes les routes. Chaque route protégée déclare le scope
@@ -302,7 +355,11 @@ func newRouter(d routerDeps) *http.ServeMux {
 		mux.Handle("DELETE /api/user/identities/google", d.authUserOnly(middleware.DenyPAT, handler.Wrap(d.identityHandler.UnlinkGoogle)))
 	}
 
+	// Toujours là : un lien peut venir de la commande du serveur. Voir runCommand.
+	mux.Handle("POST /api/auth/password/reset", d.rateLimiter.LimitRequests("password-reset", handler.Wrap(d.passwordResetHandler.Reset)))
+
 	if d.emailEnabled {
+		mux.Handle("POST /api/auth/password/forgot", d.rateLimiter.LimitRequests("password-forgot", handler.Wrap(d.passwordResetHandler.Request)))
 		mux.Handle("GET /api/user/email", d.authUserOnly(middleware.DenyPAT, handler.Wrap(d.emailHandler.Get)))
 		mux.Handle("PUT /api/user/email", d.authUserOnly(middleware.DenyPAT, handler.Wrap(d.emailHandler.Request)))
 		mux.Handle("DELETE /api/user/email", d.authUserOnly(middleware.DenyPAT, handler.Wrap(d.emailHandler.Remove)))

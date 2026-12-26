@@ -18,8 +18,15 @@ Les catégories utilisées sont : `Ajouté`, `Modifié`, `Déprécié`, `Retiré
   s'ajoutent, se renomment et se suppriment depuis « Mon Compte ». Désactivée tant que les variables
   `WEBAUTHN_*` ne sont pas renseignées ([#131](https://github.com/Doud75/Setly/issues/131)).
 
+- Mot de passe oublié : un lien valable 1 heure, envoyé à l'adresse email confirmée du compte, permet d'en choisir un
+  nouveau. Pour un compte sans email, la personne qui gère le serveur crée ce lien avec une commande. Changer de mot de
+  passe ainsi déconnecte les autres appareils et révoque les tokens d'accès API
+  ([#148](https://github.com/Doud75/Setly/issues/148)).
+
 ### Sécurité
 
+- L'adresse email d'un compte créé par un admin est retirée au premier changement de mot de passe : l'admin a pu y mettre
+  la sienne ([#148](https://github.com/Doud75/Setly/issues/148)).
 - Un compte sans mot de passe doit repasser par Google pour définir un mot de passe, ajouter une passkey ou changer
   son adresse email. Pour délier Google, il doit d'abord définir un mot de passe
   ([#154](https://github.com/Doud75/Setly/issues/154)).

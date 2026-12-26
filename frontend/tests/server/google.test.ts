@@ -474,6 +474,8 @@ describe('proxy', () => {
 		'auth/passkey/finish',
 		'auth%2F%2Fpasskey/finish',
 		'user/passkeys',
+		'auth/password/reset',
+		'auth/password/forgot',
 		'user/passkeys/3',
 		'user/passkeys/register/begin',
 		'x%2F..%2Fauth/google/start',
