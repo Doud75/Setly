@@ -12,6 +12,10 @@ Les catégories utilisées sont : `Ajouté`, `Modifié`, `Déprécié`, `Retiré
 
 ## [Non publié]
 
+### Ajouté
+
+- Le composant partagé `Kbd` affiche les raccourcis avec ⌘ sur les appareils Apple et Ctrl sur les autres plateformes (#118).
+
 ## [0.5.0] - 2026-12-26
 
 ### Ajouté
